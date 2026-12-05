@@ -33,7 +33,7 @@ class MemoryDataStore {
   constructor() {
     this.event = {
       id: '00000000-0000-0000-0000-000000000001',
-      name: 'Tensor School Typing Championship',
+      name: 'Tensor Touch Typing contest',
       subtitle: 'Type fast. Type clean. Climb the leaderboard.',
       organization_name: 'TENSOR',
       status: 'NOT_STARTED',

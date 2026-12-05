@@ -8,7 +8,7 @@
 -- 1. EVENTS TABLE
 CREATE TABLE IF NOT EXISTS events (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    name TEXT NOT NULL DEFAULT 'Tensor School Typing Championship',
+    name TEXT NOT NULL DEFAULT 'Tensor Touch Typing contest',
     subtitle TEXT DEFAULT 'Type fast. Type clean. Climb the leaderboard.',
     organization_name TEXT DEFAULT 'TENSOR',
     status TEXT NOT NULL CHECK (status IN ('NOT_STARTED', 'LIVE', 'ENDED')) DEFAULT 'NOT_STARTED',
@@ -189,7 +189,7 @@ INSERT INTO events (
     max_attempts, finalists_count, passage, is_demo
 ) VALUES (
     '00000000-0000-0000-0000-000000000001',
-    'Tensor School Typing Championship',
+    'Tensor Touch Typing contest',
     'NOT_STARTED',
     60,
     60,

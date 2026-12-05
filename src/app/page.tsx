@@ -108,7 +108,7 @@ export default function LandingPage() {
           Tensor School of CS &amp; AI
         </span>
         <h1 className="text-4xl sm:text-6xl font-extrabold tracking-tight text-slate-900 leading-[1.05] mb-5">
-          {event?.name || 'Typing Championship'}
+          {event?.name || 'Tensor Touch Typing contest'}
         </h1>
         <p className="text-lg sm:text-xl text-slate-500 max-w-xl mx-auto mb-10">
           {event?.subtitle || 'Type fast. Type clean. Climb the leaderboard.'}
