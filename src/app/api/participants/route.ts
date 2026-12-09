@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { normalizeStudentEmail, SCHOOL_EMAIL_MESSAGE } from '../../../../scripts/student-email.mjs';
 import { EventService } from '@/lib/store/event-store';
 import { requireAdminSession } from '@/lib/auth/admin-auth';
 
@@ -58,37 +59,41 @@ export async function GET(request: Request) {
  */
 export async function POST(request: Request) {
   try {
-    const body = await request.json().catch(() => ({}));
+    const body = await request.json().catch(() => null);
 
-    if (body.action === 'logout') {
+    if (body?.action === 'logout') {
       if (typeof body.participantId === 'string' && typeof body.sessionId === 'string') {
         await EventService.logoutStudent(body.participantId, body.sessionId);
       }
       return NextResponse.json({ success: true });
     }
 
-    const username = typeof body.username === 'string' ? body.username : '';
-    const password = typeof body.password === 'string' ? body.password : '';
-
-    if (!username.trim() || !password) {
+    const submittedEmail = typeof body?.email === 'string' ? body.email : '';
+    const password = typeof body?.password === 'string' ? body.password : '';
+    if (!submittedEmail.trim() || !password) {
       return NextResponse.json(
-        { success: false, error: 'Username and password are required.' },
+        { success: false, error: 'School email and contest password are required.' },
         { status: 400 }
       );
     }
 
-    const participant = await EventService.loginStudent(username, password);
+    const email = normalizeStudentEmail(submittedEmail);
+    if (!email) {
+      return NextResponse.json({ success: false, error: SCHOOL_EMAIL_MESSAGE }, { status: 400 });
+    }
+
+    const participant = await EventService.loginStudent(email, password);
     if (!participant) {
       return NextResponse.json(
-        { success: false, error: 'Invalid username or password.' },
+        { success: false, error: 'Invalid school email or contest password.' },
         { status: 401 }
       );
     }
 
     return NextResponse.json({ success: true, participant });
-  } catch (error: any) {
+  } catch {
     return NextResponse.json(
-      { success: false, error: error.message || 'Sign-in failed' },
+      { success: false, error: 'Sign-in is temporarily unavailable. Please try again.' },
       { status: 500 }
     );
   }

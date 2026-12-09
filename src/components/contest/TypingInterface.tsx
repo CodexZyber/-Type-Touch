@@ -580,7 +580,7 @@ export default function TypingInterface({
 
           if (isTyped) {
             const isCorrect = input[index] === char;
-            charClass = isCorrect ? 'text-slate-900 font-medium' : 'text-red-600 bg-red-100 underline';
+            charClass = isCorrect ? 'text-emerald-700 font-medium' : 'text-red-600 bg-red-100 underline';
           }
 
           return (

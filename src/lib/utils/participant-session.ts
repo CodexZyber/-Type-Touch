@@ -4,6 +4,11 @@ export const PARTICIPANT_STORAGE_KEY = 'tensor_mactober_participant';
 /** Window event fired after sign-in so the navbar picks up the new identity without a navigation */
 export const PARTICIPANT_CHANGED_EVENT = 'tensor-participant-changed';
 
+export function saveParticipant(participant: Participant) {
+  localStorage.setItem(PARTICIPANT_STORAGE_KEY, JSON.stringify(participant));
+  window.dispatchEvent(new Event(PARTICIPANT_CHANGED_EVENT));
+}
+
 /**
  * Signs the student out: retires the session on the server (best effort), forgets the
  * stored identity and reloads into the contest page so no page keeps the old participant.

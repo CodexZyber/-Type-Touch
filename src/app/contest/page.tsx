@@ -253,7 +253,7 @@ export default function ContestPage() {
               <UserPlus className="w-12 h-12 text-indigo-700 mx-auto mb-4" />
               <h3 className="text-xl font-bold text-slate-900 mb-2">Sign in to compete</h3>
               <p className="text-xs text-slate-500 max-w-md mx-auto mb-6">
-                Enter your name and student ID so your attempts count on the leaderboard.
+                Use your school email and contest password to record your attempts on the leaderboard.
               </p>
               <button onClick={() => setIsRegisterOpen(true)} className="btn-primary px-8 py-3.5">
                 Sign in

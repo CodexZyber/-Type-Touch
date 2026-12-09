@@ -663,35 +663,40 @@ export class EventService {
   /**
    * Signs a host-created student in. Each sign-in issues a fresh session id, so the
    * student's previous device is signed out and only the new session can submit.
-   * Returns null for an unknown username or wrong password (callers don't say which).
+   * Returns null for an unmatched school email or wrong contest password.
    */
-  static async loginStudent(username: string, password: string): Promise<Participant | null> {
+  static async loginStudent(email: string, password: string): Promise<Participant | null> {
     const event = await this.getActiveEvent();
-    const key = username.trim().toLowerCase();
     const sessionId = `sess_${crypto.randomBytes(16).toString('hex')}`;
 
     const pool = getPool();
     if (pool) {
-      const { rows } = await pool.query<{ participant_id: string; password_hash: string }>(
-        `SELECT sa.participant_id, sa.password_hash
-         FROM student_accounts sa
-         JOIN participants p ON p.id = sa.participant_id
-         WHERE lower(sa.username) = $1 AND p.event_id = $2`,
-        [key, event.id]
+      const { rows } = await pool.query<{ id: string; password_hash: string | null }>(
+        `SELECT p.id, sa.password_hash
+         FROM participants p
+         LEFT JOIN student_accounts sa ON sa.participant_id = p.id
+         WHERE p.event_id = $1 AND lower(btrim(p.email)) = $2
+         LIMIT 2`,
+        [event.id, email]
       );
       const account = rows[0];
-      if (!account || !verifyPassword(password, account.password_hash)) return null;
+      if (rows.length !== 1 || !account.password_hash || !verifyPassword(password, account.password_hash)) return null;
 
       const updated = await pool.query<Participant>(
-        'UPDATE participants SET session_id = $2 WHERE id = $1 RETURNING *',
-        [account.participant_id, sessionId]
+        `UPDATE participants SET session_id = $2
+         WHERE id = $1 AND lower(btrim(email)) = $3 RETURNING *`,
+        [account.id, sessionId, email]
       );
       return updated.rows[0] || null;
     }
 
-    const account = memoryStore.accounts.get(key);
-    const participant = account && memoryStore.participants.get(account.participant_id);
-    if (!account || !participant || participant.event_id !== event.id) return null;
+    const matches = [...memoryStore.participants.values()].filter((participant) =>
+      participant.event_id === event.id && participant.email?.trim().toLowerCase() === email
+    );
+    if (matches.length !== 1) return null;
+    const [participant] = matches;
+    const account = [...memoryStore.accounts.values()].find((entry) => entry.participant_id === participant.id);
+    if (!account) return null;
     if (!verifyPassword(password, account.password_hash)) return null;
     participant.session_id = sessionId;
     return participant;

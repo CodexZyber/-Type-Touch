@@ -134,6 +134,18 @@ Visit [`http://localhost:3000`](http://localhost:3000) in your browser.
 
 ---
 
+### Student sign-in with school email and a contest password
+
+Students use their rostered email address from `students.tensorschool.com`, `tensorschool.com`, or `algouniversity.com`. Hosts can issue contest passwords with the roster command below. Existing passwords are kept when the roster is imported again. Share each newly issued password privately with its student.
+
+```bash
+npm run students:add -- --file /path/to/students.tsv --out /path/to/private/credentials.csv
+```
+
+The tab-separated roster contains the internal username, full name, student ID, school email, and optional section. Students enter the email address from the `email` column when they sign in.
+
+---
+
 ## 7. How to Start an Event (Host Workflow)
 
 1. Open `/admin`.

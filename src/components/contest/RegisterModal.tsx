@@ -2,7 +2,8 @@
 
 import React, { useState } from 'react';
 import { Participant } from '@/types';
-import { PARTICIPANT_STORAGE_KEY, PARTICIPANT_CHANGED_EVENT } from '@/lib/utils/participant-session';
+import { saveParticipant } from '@/lib/utils/participant-session';
+import { normalizeStudentEmail, SCHOOL_EMAIL_MESSAGE } from '../../../scripts/student-email.mjs';
 import { AlertCircle, ArrowRight, X } from 'lucide-react';
 
 interface RegisterModalProps {
@@ -12,20 +13,23 @@ interface RegisterModalProps {
 }
 
 /**
- * Candidate sign-in with the username + password the host issued. The returned
- * participant record (including its session id) is stored in the browser and
- * re-validated against the server.
+ * Student email sign-in with credentials issued by the host.
  */
 export default function RegisterModal({ eventId, onRegistered, onClose }: RegisterModalProps) {
-  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!username.trim() || !password) {
-      setError('Please enter your username and password.');
+    const schoolEmail = normalizeStudentEmail(email);
+    if (!schoolEmail) {
+      setError(SCHOOL_EMAIL_MESSAGE);
+      return;
+    }
+    if (!password) {
+      setError('Enter the contest password from your host.');
       return;
     }
 
@@ -35,15 +39,14 @@ export default function RegisterModal({ eventId, onRegistered, onClose }: Regist
       const res = await fetch('/api/participants', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: username.trim(), password }),
+        body: JSON.stringify({ email: schoolEmail, password }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
         throw new Error(data.error || 'Sign-in failed');
       }
 
-      localStorage.setItem(PARTICIPANT_STORAGE_KEY, JSON.stringify(data.participant));
-      window.dispatchEvent(new Event(PARTICIPANT_CHANGED_EVENT));
+      saveParticipant(data.participant);
       onRegistered(data.participant);
     } catch (err: any) {
       setError(err.message || 'Sign-in failed. Please try again.');
@@ -67,10 +70,12 @@ export default function RegisterModal({ eventId, onRegistered, onClose }: Regist
 
         <span className="ts-eyebrow block mb-2">Enter the contest</span>
         <h3 className="text-xl font-bold text-slate-900 mb-1">Who&apos;s typing?</h3>
-        <p className="text-sm text-slate-500 mb-5">Sign in with the username and password from your host.</p>
+        <p className="text-sm text-slate-500 mb-5">
+          Use your Tensor School or AlgoUniversity email and the contest password from your host.
+        </p>
 
         {error && (
-          <div className="p-3 mb-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-start gap-2">
+          <div role="alert" className="p-3 mb-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-start gap-2">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{error}</span>
           </div>
@@ -78,27 +83,26 @@ export default function RegisterModal({ eventId, onRegistered, onClose }: Regist
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="ts-label" htmlFor="reg-username">
-              Username
+            <label className="ts-label" htmlFor="reg-email">
+              School email
             </label>
             <input
-              id="reg-username"
-              type="text"
+              id="reg-email"
+              type="email"
               required
               autoFocus
               autoComplete="username"
               autoCapitalize="none"
               spellCheck={false}
-              placeholder="e.g. aarav"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
               className="ts-input font-mono"
             />
           </div>
 
           <div>
             <label className="ts-label" htmlFor="reg-password">
-              Password
+              Contest password
             </label>
             <input
               id="reg-password"
