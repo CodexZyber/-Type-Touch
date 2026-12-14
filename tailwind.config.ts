@@ -1,8 +1,10 @@
 import type { Config } from "tailwindcss";
 
-// Tensor School brand: light surfaces, slate text, indigo primary (#4338ca = indigo-700),
-// green chevron accent from the logo, amber reserved for podium gold.
+// Theme the existing utilities, including hover/focus states and @apply components.
+// Keep solid action fills independent from foreground colors on dark surfaces.
+const panel = "rgb(var(--ts-panel) / <alpha-value>)";
 const config: Config = {
+  darkMode: "selector",
   content: [
     "./src/pages/**/*.{js,ts,jsx,tsx,mdx}",
     "./src/components/**/*.{js,ts,jsx,tsx,mdx}",
@@ -12,16 +14,74 @@ const config: Config = {
     extend: {
       colors: {
         brand: {
-          bg: "#f7f6fa",
-          ink: "#0f172a",
-          muted: "#4b5563",
-          indigo: "#4338ca",
+          bg: "var(--ts-bg)",
+          ink: "var(--ts-ink)",
+          muted: "var(--ts-muted)",
+          indigo: "var(--ts-indigo)",
           indigoDark: "#3730a3",
           indigoSoft: "#eef2ff",
           violet: "#7c3aed",
           green: "#1ecc90",
           navy: "#0f0a2a",
         },
+        slate: {
+          50: "var(--ts-subtle, #f8fafc)",
+          100: "var(--ts-raised, #f1f5f9)",
+          200: "rgb(var(--ts-line) / <alpha-value>)",
+          300: "var(--ts-edge, #cbd5e1)",
+          400: "var(--ts-faint, #94a3b8)",
+          500: "var(--ts-caption)",
+          600: "var(--ts-secondary, #475569)",
+          700: "var(--ts-body, #334155)",
+          800: "var(--ts-heading, #1e293b)",
+        },
+        indigo: {
+          50: "rgb(var(--ts-accent-soft) / <alpha-value>)",
+          100: "rgb(var(--ts-accent-tint) / <alpha-value>)",
+          200: "var(--ts-accent-line, #c7d2fe)",
+          300: "var(--ts-accent-focus, #a5b4fc)",
+          600: "var(--ts-accent, #4f46e5)",
+        },
+        emerald: {
+          50: "var(--ts-success-soft, #ecfdf5)",
+          100: "var(--ts-success-tint, #d1fae5)",
+          200: "var(--ts-success-line, #a7f3d0)",
+          700: "var(--ts-success, #047857)",
+        },
+        red: {
+          50: "var(--ts-error-soft, #fef2f2)",
+          100: "var(--ts-error-tint, #fee2e2)",
+          200: "var(--ts-error-line, #fecaca)",
+          700: "var(--ts-error, #b91c1c)",
+        },
+        amber: {
+          50: "rgb(var(--ts-gold-soft) / <alpha-value>)",
+          100: "var(--ts-gold-tint, #fef3c7)",
+          200: "var(--ts-gold-line, #fde68a)",
+          300: "var(--ts-gold-edge, #fcd34d)",
+          700: "var(--ts-gold, #b45309)",
+        },
+        blue: {
+          50: "var(--ts-info-soft, #eff6ff)",
+          200: "var(--ts-info-line, #bfdbfe)",
+          700: "var(--ts-info, #1d4ed8)",
+        },
+      },
+      backgroundColor: {
+        white: panel,
+        indigo: { 700: "var(--ts-primary, #4338ca)", 800: "var(--ts-primary-hover, #3730a3)" },
+      },
+      ringOffsetColor: { white: panel },
+      textColor: {
+        slate: { 900: "var(--ts-ink)" },
+        indigo: {
+          700: "var(--ts-indigo)",
+          800: "var(--ts-accent-text, #3730a3)",
+          900: "var(--ts-accent-text, #312e81)",
+        },
+        red: { 600: "var(--ts-error, #dc2626)" },
+        emerald: { 600: "var(--ts-success, #059669)" },
+        amber: { 600: "var(--ts-gold, #d97706)" },
       },
       fontFamily: {
         sans: [

@@ -2,13 +2,84 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Tensor School theme: light, indigo primary, slate text */
+/* RGB channels let Tailwind retain the requested opacity on tinted surfaces. */
 :root {
+  color-scheme: light;
   --ts-bg: #f7f6fa;
+  --ts-panel: 255 255 255;
+  --ts-line: 226 232 240;
   --ts-ink: #0f172a;
   --ts-muted: #4b5563;
+  --ts-caption: #64748b;
   --ts-indigo: #4338ca;
+  --ts-accent-soft: 238 242 255;
+  --ts-accent-tint: 224 231 255;
+  --ts-gold-soft: 255 251 235;
   --ts-green: #1ecc90;
+  --ts-chart-raw: #0d9488;
+  --ts-chart-error: #ef4444;
+  --ts-chart-grid: rgb(var(--ts-line));
+  --ts-chart-axis: #cbd5e1;
+  --ts-chart-bar: #c7d2fe;
+}
+
+:root.dark {
+  color-scheme: dark;
+  --ts-bg: #0b1020;
+  --ts-panel: 22 30 49;
+  --ts-subtle: #1a2439;
+  --ts-raised: #222e46;
+  --ts-line: 50 63 88;
+  --ts-edge: #536481;
+  --ts-ink: #f1f5ff;
+  --ts-heading: #e3ebfb;
+  --ts-body: #d2dcef;
+  --ts-secondary: #becbe1;
+  --ts-caption: #abbad2;
+  --ts-faint: #98a8c4;
+  --ts-muted: var(--ts-secondary);
+  --ts-primary: #5146de;
+  --ts-primary-hover: #6054e6;
+  --ts-indigo: #b4bcff;
+  --ts-accent: #9da9ff;
+  --ts-accent-soft: 38 47 87;
+  --ts-accent-tint: 52 63 122;
+  --ts-accent-line: #465898;
+  --ts-accent-focus: #798aff;
+  --ts-accent-text: #e0e6ff;
+  --ts-success: #55e7ae;
+  --ts-success-soft: #10332f;
+  --ts-success-tint: #124338;
+  --ts-success-line: #206054;
+  --ts-error: #ff959e;
+  --ts-error-soft: #351f30;
+  --ts-error-tint: #4e2234;
+  --ts-error-line: #7e3949;
+  --ts-gold: #ffd174;
+  --ts-gold-soft: 52 42 32;
+  --ts-gold-tint: #483521;
+  --ts-gold-line: #75532b;
+  --ts-gold-edge: #956c33;
+  --ts-info: #93c5fd;
+  --ts-info-soft: #192e4e;
+  --ts-info-line: #354f78;
+  --ts-chart-raw: #2dd4bf;
+  --ts-chart-error: var(--ts-error);
+  --ts-chart-axis: var(--ts-edge);
+  --ts-chart-bar: #5265ad;
+}
+
+.dark .tensor-logo {
+  filter: invert(1) hue-rotate(180deg) brightness(1.15);
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: var(--ts-edge);
+}
+
+.dark ::selection {
+  background: #394d9a;
+  color: white;
 }
 
 body {

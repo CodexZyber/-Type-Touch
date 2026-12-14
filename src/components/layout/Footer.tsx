@@ -19,7 +19,7 @@ export default function Footer() {
           >
             tensorschool.com
           </a>
-          <Link href="/admin" className="hover:text-indigo-700 transition-colors">
+          <Link href="/admin" prefetch={false} className="hover:text-indigo-700 transition-colors">
             Host
           </Link>
         </div>

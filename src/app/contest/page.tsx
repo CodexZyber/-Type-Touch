@@ -9,7 +9,7 @@ import { useLiveFeed } from '@/lib/hooks/useLiveFeed';
 import TypingInterface from '@/components/contest/TypingInterface';
 import LiveSidebarLeaderboard from '@/components/contest/LiveSidebarLeaderboard';
 import RegisterModal from '@/components/contest/RegisterModal';
-import { Trophy, Crown, ArrowRight, UserPlus, Clock } from 'lucide-react';
+import { Trophy, Crown, ArrowRight, UserPlus, Clock, Gamepad2 } from 'lucide-react';
 
 export default function ContestPage() {
   // Live feed: the server pushes event state + leaderboard over SSE (polling fallback inside)
@@ -86,7 +86,7 @@ export default function ContestPage() {
           </h2>
 
           <p className="text-sm text-slate-500 mb-8 max-w-sm mx-auto leading-relaxed">
-            Attempts unlock the moment the host starts the clock. This page refreshes on its own, so stay here.
+            The contest opens when the host starts the clock. You can practice in the playground while you wait.
           </p>
 
           <div className="grid grid-cols-2 gap-3 max-w-sm mx-auto mb-6">
@@ -108,7 +108,10 @@ export default function ContestPage() {
             </div>
           </div>
 
-          <div className="flex items-center justify-center">
+          <div className="flex flex-wrap gap-3 items-center justify-center">
+            <Link href="/playground" className="btn-primary px-5 py-2.5 text-xs">
+              <Gamepad2 className="w-4 h-4" /> Open playground
+            </Link>
             <Link href="/leaderboard" className="btn-secondary px-5 py-2.5 text-xs">
               View leaderboard
             </Link>
@@ -192,6 +195,9 @@ export default function ContestPage() {
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
+          <Link href="/playground" className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-indigo-700 hover:underline">
+            <Gamepad2 className="w-4 h-4" /> Keep practicing in the playground
+          </Link>
         </div>
       </div>
     );

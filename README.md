@@ -17,6 +17,8 @@ A production-ready event competition web application designed specifically for t
 
 ## 🏆 Key Features
 
+- **Dark mode** follows the device appearance until you choose a theme with the moon or sun in the navigation. This browser remembers your choice across pages and visits.
+- **Typing Playground** at `/playground` is open without sign-in or a live event. Choose words or sentences, then start typing. Endless mode keeps adding text until you finish. Timed rounds last 30, 60, or 120 seconds. Switching tabs pauses practice. Scores stay in the current tab and never use contest attempts or affect rankings. Run `npm run test:practice` to check timing and scoring.
 - **Server-Authoritative Timing**: Synchronized event countdown based on PostgreSQL/Server time. Prevents client-clock manipulation, rejects late submissions, and caps tests that begin with `< 60s` remaining in the event.
 - **85% Accuracy Qualification Threshold**: Attempts with `< 85%` accuracy are marked unranked, but preserved in the database for analytics.
 - **Personal Best Engine**: Students can take unlimited attempts during the 1-hour window. Only their single best qualifying score is ranked (highest WPM, tie-breaker: higher accuracy, then earlier submission). A lower score never overwrites a personal best.

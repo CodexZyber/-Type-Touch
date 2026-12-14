@@ -414,7 +414,7 @@ export default function AdminDashboardPage() {
             <button
               onClick={() => handleEventAction('start')}
               disabled={stats?.event.status === 'LIVE'}
-              className="py-3 px-3 rounded-xl font-bold text-slate-900 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 transition-colors text-xs flex items-center justify-center space-x-1.5"
+              className="py-3 px-3 rounded-xl font-bold text-[#0f172a] bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 transition-colors text-xs flex items-center justify-center space-x-1.5"
             >
               <Play className="w-3.5 h-3.5 fill-white" />
               <span>START EVENT</span>

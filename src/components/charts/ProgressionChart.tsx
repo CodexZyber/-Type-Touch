@@ -16,7 +16,7 @@ interface ProgressionChartProps {
   className?: string;
 }
 
-const C = { line: '#4338ca', grid: '#e2e8f0', axis: '#cbd5e1', ink: '#64748b', bad: '#ef4444' };
+const C = { line: 'var(--ts-indigo)', grid: 'var(--ts-chart-grid)', axis: 'var(--ts-chart-axis)', ink: 'var(--ts-caption)', bad: 'var(--ts-chart-error)' };
 
 /**
  * A student's WPM across their attempts in order. Non-qualifying attempts are
@@ -60,13 +60,13 @@ export default function ProgressionChart({ points, height = 150, className = '' 
         <g key={i} onMouseEnter={() => setHover(i)}>
           <rect x={x(i) - 14} y={pad.top} width={28} height={ih} fill="transparent" />
           {p.qualified ? (
-            <circle cx={x(i)} cy={y(p.wpm)} r={i === best ? 5.5 : 4.5} fill={C.line} stroke="#fff" strokeWidth={2} />
+            <circle cx={x(i)} cy={y(p.wpm)} r={i === best ? 5.5 : 4.5} fill={C.line} stroke="rgb(var(--ts-panel))" strokeWidth={2} />
           ) : (
-            <circle cx={x(i)} cy={y(p.wpm)} r={4.5} fill="#fff" stroke={C.bad} strokeWidth={2} />
+            <circle cx={x(i)} cy={y(p.wpm)} r={4.5} fill="rgb(var(--ts-panel))" stroke={C.bad} strokeWidth={2} />
           )}
           <text x={x(i)} y={H - 8} textAnchor="middle" fontSize={10} fill={C.ink}>{p.label}</text>
           {i === best && p.qualified && (
-            <text x={x(i)} y={y(p.wpm) - 10} textAnchor="middle" fontSize={10} fontWeight={700} fill="#0f172a">{p.wpm}</text>
+            <text x={x(i)} y={y(p.wpm) - 10} textAnchor="middle" fontSize={10} fontWeight={700} fill="var(--ts-ink)">{p.wpm}</text>
           )}
         </g>
       ))}

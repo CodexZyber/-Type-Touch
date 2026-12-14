@@ -3,9 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { AttemptTimelinePoint } from '@/types';
 
-// Chart palette (validated for colorblind separation and contrast on white):
-//   net WPM  #4338ca (indigo-700)   raw burst  #0d9488 (teal-600)   errors  #ef4444 (status)
-const C = { wpm: '#4338ca', raw: '#0d9488', error: '#ef4444', grid: '#e2e8f0', axis: '#cbd5e1', ink: '#64748b' };
+const C = { wpm: 'var(--ts-indigo)', raw: 'var(--ts-chart-raw)', error: 'var(--ts-chart-error)', grid: 'var(--ts-chart-grid)', axis: 'var(--ts-chart-axis)', ink: 'var(--ts-caption)' };
 
 interface TimelineChartProps {
   points: AttemptTimelinePoint[];
@@ -110,12 +108,12 @@ export default function TimelineChart({ points, durationSeconds, height = 180, c
 
         {/* mistype markers on the baseline */}
         {errorPoints.map((p) => (
-          <circle key={p.t} cx={x(p.t)} cy={y(0)} r={p.errors > 1 ? 4 : 3} fill={C.error} stroke="#fff" strokeWidth={1.5} />
+          <circle key={p.t} cx={x(p.t)} cy={y(0)} r={p.errors > 1 ? 4 : 3} fill={C.error} stroke="rgb(var(--ts-panel))" strokeWidth={1.5} />
         ))}
 
         {/* selective direct label: the peak */}
-        <circle cx={x(peak.t)} cy={y(peak.wpm)} r={4} fill={C.wpm} stroke="#fff" strokeWidth={2} />
-        <text x={x(peak.t)} y={y(peak.wpm) - 8} textAnchor="middle" fontSize={10} fontWeight={700} fill="#0f172a">
+        <circle cx={x(peak.t)} cy={y(peak.wpm)} r={4} fill={C.wpm} stroke="rgb(var(--ts-panel))" strokeWidth={2} />
+        <text x={x(peak.t)} y={y(peak.wpm) - 8} textAnchor="middle" fontSize={10} fontWeight={700} fill="var(--ts-ink)">
           {peak.wpm}
         </text>
 
@@ -123,17 +121,17 @@ export default function TimelineChart({ points, durationSeconds, height = 180, c
         {h && (
           <g>
             <line x1={x(h.t)} x2={x(h.t)} y1={pad.top} y2={y(0)} stroke={C.axis} strokeWidth={1} />
-            <circle cx={x(h.t)} cy={y(h.wpm)} r={4} fill={C.wpm} stroke="#fff" strokeWidth={2} />
-            <circle cx={x(h.t)} cy={y(h.raw)} r={4} fill={C.raw} stroke="#fff" strokeWidth={2} />
+            <circle cx={x(h.t)} cy={y(h.wpm)} r={4} fill={C.wpm} stroke="rgb(var(--ts-panel))" strokeWidth={2} />
+            <circle cx={x(h.t)} cy={y(h.raw)} r={4} fill={C.raw} stroke="rgb(var(--ts-panel))" strokeWidth={2} />
             {(() => {
               const bw = 128, bh = 54;
               const bx = Math.min(W - pad.right - bw, Math.max(pad.left, x(h.t) + 10));
               const by = pad.top + 4;
               return (
                 <g>
-                  <rect x={bx} y={by} width={bw} height={bh} rx={8} fill="#fff" stroke={C.grid} />
+                  <rect x={bx} y={by} width={bw} height={bh} rx={8} fill="rgb(var(--ts-panel))" stroke={C.grid} />
                   <text x={bx + 10} y={by + 16} fontSize={10} fill={C.ink}>at {h.t}s</text>
-                  <text x={bx + 10} y={by + 30} fontSize={11} fontWeight={700} fill="#0f172a">{h.wpm} WPM net · {h.raw} raw</text>
+                  <text x={bx + 10} y={by + 30} fontSize={11} fontWeight={700} fill="var(--ts-ink)">{h.wpm} WPM net · {h.raw} raw</text>
                   <text x={bx + 10} y={by + 44} fontSize={10} fill={h.errors ? C.error : C.ink}>
                     {h.errors ? `${h.errors} mistype${h.errors === 1 ? '' : 's'}` : 'clean second'}
                   </text>

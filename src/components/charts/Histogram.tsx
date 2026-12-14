@@ -12,7 +12,7 @@ interface HistogramProps {
   className?: string;
 }
 
-const C = { bar: '#4338ca', barSoft: '#c7d2fe', grid: '#e2e8f0', ink: '#64748b' };
+const C = { bar: 'var(--ts-indigo)', barSoft: 'var(--ts-chart-bar)', grid: 'var(--ts-chart-grid)', ink: 'var(--ts-caption)' };
 
 /**
  * Distribution of one measure (e.g. best WPM across all ranked students).
@@ -71,7 +71,7 @@ export default function Histogram({ values, highlight = null, binSize = 10, unit
               <rect x={x} y={y} width={Math.max(1, bw - gap)} height={h} rx={3} fill={emphasised ? C.bar : C.barSoft} />
             )}
             {(i === maxIdx || i === highlightIdx || hover === i) && b.count > 0 && (
-              <text x={x + (bw - gap) / 2} y={y - 5} textAnchor="middle" fontSize={10} fontWeight={700} fill="#0f172a">
+              <text x={x + (bw - gap) / 2} y={y - 5} textAnchor="middle" fontSize={10} fontWeight={700} fill="var(--ts-ink)">
                 {b.count}
               </text>
             )}

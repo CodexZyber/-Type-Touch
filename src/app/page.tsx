@@ -7,7 +7,7 @@ import { ChampionshipEvent, Participant } from '@/types';
 import { getEventTimerInfo } from '@/lib/utils/timer';
 import { loadVerifiedParticipant } from '@/lib/utils/participant-session';
 import RegisterModal from '@/components/contest/RegisterModal';
-import { ArrowRight, Trophy, Timer, Target, Repeat } from 'lucide-react';
+import { ArrowRight, Trophy, Timer, Target, Repeat, Gamepad2 } from 'lucide-react';
 
 export default function LandingPage() {
   const router = useRouter();
@@ -133,8 +133,20 @@ export default function LandingPage() {
           </p>
         )}
 
+        <Link
+          href="/playground"
+          className="group mt-6 mx-auto max-w-md flex items-center gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4 text-left hover:border-indigo-400 focus-visible:ring-4 focus-visible:ring-indigo-200"
+        >
+          <Gamepad2 className="w-6 h-6 shrink-0 text-indigo-700" aria-hidden />
+          <span className="flex-1">
+            <span className="block text-sm font-bold text-indigo-800">Typing Playground</span>
+            <span className="block text-xs mt-1 text-slate-600">Practice anytime. No sign-in or attempt limit.</span>
+          </span>
+          <ArrowRight className="w-5 h-5 text-indigo-700 motion-safe:transition-transform motion-safe:group-hover:translate-x-1" aria-hidden />
+        </Link>
+
         {/* Rules at a glance */}
-        <dl className="mt-14 grid grid-cols-3 gap-3 max-w-xl mx-auto">
+        <dl className="mt-9 grid grid-cols-3 gap-3 max-w-xl mx-auto">
           <div className="rounded-2xl bg-white border border-slate-200 p-4">
             <dt className="flex items-center justify-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
               <Timer className="w-3.5 h-3.5 text-indigo-700" /> Test

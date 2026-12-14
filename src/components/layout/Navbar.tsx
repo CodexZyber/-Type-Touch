@@ -6,7 +6,8 @@ import { usePathname } from 'next/navigation';
 import { ChampionshipEvent, Participant } from '@/types';
 import { getEventTimerInfo } from '@/lib/utils/timer';
 import { PARTICIPANT_STORAGE_KEY, PARTICIPANT_CHANGED_EVENT, logoutParticipant } from '@/lib/utils/participant-session';
-import { Keyboard, Trophy, UserRound, Crown, LogOut } from 'lucide-react';
+import { Keyboard, Trophy, UserRound, Crown, LogOut, Gamepad2 } from 'lucide-react';
+import ThemeToggle from './ThemeToggle';
 
 export default function Navbar() {
   const pathname = usePathname();
@@ -17,6 +18,7 @@ export default function Navbar() {
 
   // The host dashboard has its own chrome; keep the candidate nav out of it.
   const isAdmin = pathname?.startsWith('/admin');
+  const isPlayground = pathname === '/playground';
 
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -58,13 +60,14 @@ export default function Navbar() {
   };
 
   useEffect(() => {
+    if (isPlayground) return;
     refreshEvent();
     const interval = setInterval(refreshEvent, 8000);
     return () => clearInterval(interval);
-  }, []);
+  }, [isPlayground]);
 
   useEffect(() => {
-    if (!event) return;
+    if (!event || isPlayground) return;
     const tick = () => {
       const info = getEventTimerInfo(
         event.status,
@@ -83,11 +86,13 @@ export default function Navbar() {
     tick();
     const timerInterval = setInterval(tick, 1000);
     return () => clearInterval(timerInterval);
-  }, [event, serverOffsetMs]);
+  }, [event, serverOffsetMs, isPlayground]);
 
   const finalStarted = Boolean(event && event.final_status !== 'NOT_STARTED');
+  const showLabels = finalStarted || participant ? 'lg:not-sr-only' : 'md:not-sr-only';
   const navLinks = [
     { label: 'Contest Arena', href: '/contest', icon: Keyboard },
+    { label: 'Playground', href: '/playground', icon: Gamepad2 },
     { label: 'Leaderboard', href: '/leaderboard', icon: Trophy },
     // The Grand Final only matters once it exists
     ...(finalStarted ? [{ label: 'Grand Final', href: '/final', icon: Crown }] : []),
@@ -113,15 +118,16 @@ export default function Navbar() {
 
   return (
     <header className="sticky top-0 z-50 w-full border-b border-slate-200/80 bg-white/85 backdrop-blur-md">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <div className="max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-1 sm:gap-3">
         {/* Brand */}
-        <Link href="/" className="flex items-center gap-3 shrink-0" aria-label="Tensor School home">
+        <Link href="/" prefetch={isPlayground ? false : undefined} className="flex items-center gap-3 shrink-0" aria-label="Tensor School home">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/tensor-logo.png" alt="Tensor School of CS & AI" className="h-9 w-auto" />
-          <span className="hidden sm:block h-6 w-px bg-slate-200" />
-          <span className="hidden sm:block text-sm font-semibold text-slate-700 truncate max-w-[220px]">
-            {event?.name || 'Typing Championship'}
-          </span>
+          <img src="/tensor-logo.png" alt="Tensor School of CS & AI" className="tensor-logo h-7 sm:h-9 w-auto" />
+          {(!participant || isAdmin) && (
+            <span className="hidden xl:block border-l border-slate-200 pl-3 text-sm font-semibold text-slate-700 truncate max-w-[220px]">
+              {isPlayground ? 'Touch Typing' : event?.name || 'Typing Championship'}
+            </span>
+          )}
         </Link>
 
         {/* Candidate navigation */}
@@ -133,14 +139,17 @@ export default function Navbar() {
                 <Link
                   key={href}
                   href={href}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 text-sm font-semibold rounded-lg transition-colors ${
+                  prefetch={isPlayground ? false : undefined}
+                  title={label}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`inline-flex items-center gap-1.5 px-2 lg:px-3 py-2 text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
                     isActive
                       ? 'text-indigo-700 bg-indigo-50'
                       : 'text-slate-600 hover:text-indigo-700 hover:bg-slate-50'
                   }`}
                 >
                   <Icon className="w-4 h-4" />
-                  <span className="hidden xs:inline sm:inline">{label}</span>
+                  <span className={`sr-only ${showLabels}`}>{label}</span>
                 </Link>
               );
             })}
@@ -148,10 +157,14 @@ export default function Navbar() {
         )}
 
         {/* Status + identity */}
-        <div className="flex items-center gap-2 shrink-0">
-          {event && (
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          {isPlayground ? (
+            <span className="hidden sm:inline-flex items-center gap-2 text-xs font-semibold text-emerald-700 sm:mr-2">
+              <span className="h-2 w-2 rounded-full bg-emerald-500" /> Always open
+            </span>
+          ) : event && (
             <div
-              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold border ${statusStyles}`}
+              className={`hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold border ${statusStyles}`}
             >
               <span className="relative flex h-2 w-2">
                 {live && (
@@ -177,12 +190,14 @@ export default function Navbar() {
           )}
 
           {!isAdmin && participant && (
-            <div className="hidden md:inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-50 border border-slate-200 text-xs">
+            <div className="hidden xl:inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-50 border border-slate-200 text-xs">
               <UserRound className="w-3.5 h-3.5 text-indigo-700" />
               <span className="font-semibold text-slate-800 max-w-[120px] truncate">{participant.name}</span>
-              <span className="font-mono text-slate-500">{participant.student_id}</span>
+              {!finalStarted && <span className="font-mono text-slate-500 max-w-[105px] truncate">{participant.student_id}</span>}
             </div>
           )}
+
+          <ThemeToggle />
 
           {!isAdmin && participant && (
             <button
@@ -190,7 +205,7 @@ export default function Navbar() {
               onClick={handleLogout}
               disabled={loggingOut}
               title="Log out"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 border border-slate-200 hover:text-red-700 hover:border-red-200 hover:bg-red-50 transition-colors disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-1.5 rounded-lg text-xs font-semibold text-slate-600 border border-slate-200 hover:text-red-700 hover:border-red-200 hover:bg-red-50 transition-colors disabled:opacity-50"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{loggingOut ? 'Logging out…' : 'Log out'}</span>
