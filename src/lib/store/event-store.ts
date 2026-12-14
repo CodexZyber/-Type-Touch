@@ -29,6 +29,10 @@ class MemoryDataStore {
   attempts: TypingAttempt[] = [];
   /** Student logins keyed by lower-cased username (mirrors the student_accounts table) */
   accounts: Map<string, { participant_id: string; password_hash: string }> = new Map();
+  /** Host emails allowed into /admin with AUTH_MODE=zoho (mirrors admin_emails; seeded like migration 008) */
+  admins: Map<string, { email: string; added_by: string | null; created_at: string }> = new Map([
+    ['saurav@tensorschool.com', { email: 'saurav@tensorschool.com', added_by: 'migration', created_at: new Date().toISOString() }],
+  ]);
 
   constructor() {
     this.event = {
@@ -700,6 +704,118 @@ export class EventService {
     if (!verifyPassword(password, account.password_hash)) return null;
     participant.session_id = sessionId;
     return participant;
+  }
+
+  /**
+   * Zoho sign-in (AUTH_MODE=zoho): `email` is a verified school address. Signs the student's
+   * participant in this event in with a fresh session id (signing out other devices), creating
+   * it on first sign-in with the name / roll number / section from student_roster when known.
+   */
+  static async signInWithEmail(email: string, zohoName: string): Promise<Participant> {
+    const event = await this.getActiveEvent();
+    const sessionId = `sess_${crypto.randomBytes(16).toString('hex')}`;
+    const fallbackName = zohoName || email.split('@')[0];
+
+    const pool = getPool();
+    if (pool) {
+      const signIn = () =>
+        pool.query<Participant>(
+          `UPDATE participants SET session_id = $3
+           WHERE id = (SELECT id FROM participants WHERE event_id = $1 AND lower(btrim(email)) = $2
+                       ORDER BY created_at LIMIT 1)
+           RETURNING *`,
+          [event.id, email, sessionId]
+        );
+      const existing = await signIn();
+      if (existing.rows[0]) return existing.rows[0];
+
+      const { rows: roster } = await pool.query<{ name: string | null; student_id: string | null; section: string | null }>(
+        'SELECT name, student_id, section FROM student_roster WHERE email = $1',
+        [email]
+      );
+      const known = roster[0];
+      // The roster roll number may already belong to another student in this event; the email can't.
+      for (const studentId of [known?.student_id?.trim(), email].filter(Boolean) as string[]) {
+        const created = await pool.query<Participant>(
+          `INSERT INTO participants (event_id, name, student_id, email, section, session_id)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           ON CONFLICT (event_id, student_id) DO NOTHING
+           RETURNING *`,
+          [event.id, known?.name?.trim() || fallbackName, studentId, email, known?.section || null, sessionId]
+        );
+        if (created.rows[0]) return created.rows[0];
+        // Lost a race with this student's own sign-in on another tab/device
+        const raced = await signIn();
+        if (raced.rows[0]) return raced.rows[0];
+      }
+      throw new Error('Sign-in failed. Please try again.');
+    }
+
+    const existing = Array.from(memoryStore.participants.values())
+      .filter((p) => p.event_id === event.id && p.email?.trim().toLowerCase() === email)
+      .sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
+    if (existing) {
+      existing.session_id = sessionId;
+      return existing;
+    }
+    const studentIdTaken = (id: string) =>
+      Array.from(memoryStore.participants.values()).some((p) => p.event_id === event.id && p.student_id === id);
+    const participant: Participant = {
+      id: `p_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+      event_id: event.id,
+      name: fallbackName,
+      student_id: studentIdTaken(email) ? `${email}#${Date.now()}` : email,
+      email,
+      section: null,
+      session_id: sessionId,
+      disqualified: false,
+      disqualification_reason: null,
+      created_at: new Date().toISOString(),
+    };
+    memoryStore.participants.set(participant.id, participant);
+    return participant;
+  }
+
+  /** Host emails (AUTH_MODE=zoho). Callers enforce which domains may be hosts. */
+  static async isAdminEmail(email: string): Promise<boolean> {
+    const pool = getPool();
+    if (pool) {
+      const { rows } = await pool.query('SELECT 1 FROM admin_emails WHERE email = $1', [email]);
+      return rows.length > 0;
+    }
+    return memoryStore.admins.has(email);
+  }
+
+  static async listAdminEmails(): Promise<{ email: string; added_by: string | null; created_at: string }[]> {
+    const pool = getPool();
+    if (pool) {
+      const { rows } = await pool.query('SELECT email, added_by, created_at FROM admin_emails ORDER BY created_at, email');
+      return rows;
+    }
+    return Array.from(memoryStore.admins.values());
+  }
+
+  static async addAdminEmail(email: string, addedBy: string): Promise<void> {
+    const pool = getPool();
+    if (pool) {
+      await pool.query(
+        'INSERT INTO admin_emails (email, added_by) VALUES ($1, $2) ON CONFLICT (email) DO NOTHING',
+        [email, addedBy]
+      );
+      return;
+    }
+    if (!memoryStore.admins.has(email)) {
+      memoryStore.admins.set(email, { email, added_by: addedBy, created_at: new Date().toISOString() });
+    }
+  }
+
+  static async removeAdminEmail(email: string): Promise<void> {
+    const pool = getPool();
+    if (pool) {
+      await pool.query('DELETE FROM admin_emails WHERE email = $1', [email]);
+      return;
+    }
+    memoryStore.admins.delete(email);
   }
 
   /**

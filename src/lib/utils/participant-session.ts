@@ -41,6 +41,27 @@ export async function logoutParticipant(): Promise<void> {
  * the student signed in on another device), so the user is prompted to sign in.
  */
 export async function loadVerifiedParticipant(): Promise<Participant | null> {
+  // Back from Zoho sign-in: claim the new session the server parked in a one-time cookie
+  const url = new URL(window.location.href);
+  if (url.searchParams.get('signin') === 'zoho') {
+    url.searchParams.delete('signin');
+    window.history.replaceState(null, '', url.toString());
+    try {
+      const res = await fetch('/api/participants', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'claim' }),
+      });
+      const data = await res.json();
+      if (data.success && data.participant) {
+        saveParticipant(data.participant);
+        return data.participant;
+      }
+    } catch (e) {
+      // fall through to whatever is stored
+    }
+  }
+
   let stored: Participant | null = null;
   try {
     const raw = localStorage.getItem(PARTICIPANT_STORAGE_KEY);
@@ -68,3 +89,14 @@ export async function loadVerifiedParticipant(): Promise<Participant | null> {
   }
   return stored;
 }
+
+/** Messages for the `?signin_error=` / `?error=` codes the Zoho callback redirects with */
+export const SIGNIN_ERRORS: Record<string, string> = {
+  cancelled: 'Zoho sign-in was cancelled.',
+  expired: 'That sign-in link expired. Please try again.',
+  zoho_error: 'Zoho sign-in failed. Please try again.',
+  unverified: 'Your Zoho email is not verified yet.',
+  domain: 'Use your Tensor School or AlgoUniversity Zoho account.',
+  not_admin: 'This account is not a host. Ask an existing host to add you.',
+  not_enabled: 'Zoho sign-in is not enabled on this server.',
+};

@@ -7,11 +7,13 @@ import {
   verifyPassword,
   createSessionToken,
   verifySessionToken,
+  verifyAdminSession,
   invalidateSession,
   checkLoginRateLimit,
   recordFailedLogin,
   resetLoginRateLimit,
 } from '@/lib/auth/admin-auth';
+import { authMode } from '@/lib/auth/zoho';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,6 +47,14 @@ export async function POST(request: Request) {
       }
       cookieStore.delete(ADMIN_COOKIE_NAME);
       return NextResponse.json({ success: true, authenticated: false });
+    }
+
+    // Zoho mode: hosts sign in through /api/auth/zoho/start?portal=admin only
+    if (authMode() === 'zoho') {
+      return NextResponse.json(
+        { success: false, error: 'Sign in with Zoho.' },
+        { status: 403 }
+      );
     }
 
     // 2. Check Rate Limiter
@@ -134,16 +144,18 @@ export async function GET(request: Request) {
   try {
     const cookieStore = cookies();
     const token = cookieStore.get(ADMIN_COOKIE_NAME)?.value;
-    const session = verifySessionToken(token);
+    const session = await verifyAdminSession(token);
 
     return NextResponse.json({
       authenticated: Boolean(session),
       username: session ? session.username : null,
+      mode: authMode(),
     });
   } catch {
     return NextResponse.json({
       authenticated: false,
       username: null,
+      mode: authMode(),
     });
   }
 }

@@ -33,8 +33,9 @@ A production-ready event competition web application designed specifically for t
 - **Framework**: Next.js 14 (App Router)
 - **Language**: TypeScript
 - **Styling**: Tailwind CSS, PostCSS, Lucide Icons
-- **Database & Realtime**: Supabase (PostgreSQL, Realtime subscriptions, Row Level Security)
-- **Deployment**: Vercel-ready
+- **Database**: PostgreSQL via `pg`
+- **Realtime**: Server-Sent Events (`/api/live`), with polling as a fallback
+- **Deployment**: Next.js standalone build under systemd, behind nginx
 
 ---
 
@@ -61,10 +62,8 @@ cp .env.example .env.local
 Configure the following variables:
 
 ```ini
-# Supabase Configuration
-NEXT_PUBLIC_SUPABASE_URL=https://your-project-id.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-public-key
-SUPABASE_SERVICE_ROLE_KEY=your-supabase-service-role-key
+POSTGRES_PASSWORD=
+DATABASE_URL=postgres://tensor:<POSTGRES_PASSWORD>@localhost:5432/tensor
 
 # Admin Authentication (Generated securely via npm run admin:setup)
 ADMIN_USERNAME=
@@ -75,40 +74,23 @@ ADMIN_SESSION_SECRET=
 NEXT_PUBLIC_APP_URL=http://localhost:3000
 ```
 
-> **Note**: If Supabase variables are not yet provided during initial local testing, the application automatically activates a resilient in-memory fallback and test simulation so you can immediately experience and verify the full championship flow.
+> **Note**: Without `DATABASE_URL` the app runs on an in-memory store (per process, lost on restart). Use Postgres for real events.
 
 ---
 
-## 3. How to Create Supabase Project
+## 3. Database
 
-1. Log in to [Supabase](https://supabase.com).
-2. Click **New Project** and name it `tensor-mactober`.
-3. Choose your nearest database region and set a strong database password.
-4. Once the project is provisioned, go to **Project Settings > API**.
-5. Copy:
-   - `Project URL` → `NEXT_PUBLIC_SUPABASE_URL`
-   - `anon public key` → `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-   - `service_role secret key` → `SUPABASE_SERVICE_ROLE_KEY`
+Start Postgres with Docker Compose. On first start it applies `db/init/001_schema.sql` (tables, `get_server_time()`, `get_event_leaderboard()` and the seed event):
 
----
+```bash
+docker compose --env-file .env.local up -d db
+```
 
-## 4. How to Run Database Migrations
-
-1. In your Supabase Dashboard, open the **SQL Editor** from the left navigation.
-2. Open the migration file:
-   [`supabase/migrations/20261020000000_init_tensor_mactober.sql`](file:///Users/aryasovakar/Documents/Touch%20Type%20Event/supabase/migrations/20261020000000_init_tensor_mactober.sql)
-3. Paste the entire SQL script into the Supabase SQL Editor and click **Run**.
-4. The migration will:
-   - Create tables: `events`, `participants`, `attempts`.
-   - Set up ultra-fast indexes optimized for 180+ concurrent users.
-   - Install the server-authoritative RPC functions: `get_server_time()` and `get_event_leaderboard()`.
-   - Configure Row Level Security (RLS) policies.
-   - Enable Supabase Realtime publication on all tables.
-   - Seed the official MacTober Championship event.
+On an existing database, apply new files from `db/migrations/` in order with `psql`.
 
 ---
 
-## 5. How to Run Locally
+## 4. How to Run Locally
 
 ```bash
 # Start Next.js development server
@@ -125,7 +107,7 @@ Visit [`http://localhost:3000`](http://localhost:3000) in your browser.
 
 ---
 
-## 6. How to Authenticate as Host/Admin
+## 5. How to Authenticate as Host/Admin
 
 1. Run `npm run admin:setup` to generate your initial secure admin credentials.
 2. Navigate to [`/admin`](http://localhost:3000/admin).
@@ -146,7 +128,7 @@ The tab-separated roster contains the internal username, full name, student ID, 
 
 ---
 
-## 7. How to Start an Event (Host Workflow)
+## 6. How to Start an Event (Host Workflow)
 
 1. Open `/admin`.
 2. In the **Official Passage & Parameters** card:
@@ -163,16 +145,14 @@ The tab-separated roster contains the internal username, full name, student ID, 
 
 ---
 
-## 8. How to Deploy to Vercel
+## 7. How to Deploy
 
-1. Push your repository to GitHub, GitLab, or Bitbucket.
-2. Import the project into [Vercel](https://vercel.com/new).
-3. Under **Environment Variables**, add:
-   - `NEXT_PUBLIC_SUPABASE_URL`
-   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-   - `SUPABASE_SERVICE_ROLE_KEY`
-   - `ADMIN_PASSWORD`
-4. Click **Deploy**.
+Run it as one long-lived Node process with Postgres. Don't use a serverless host: the live leaderboard hub runs inside the process.
+
+1. `npm ci && npm run build`
+2. Copy `.next/static` to `.next/standalone/.next/static` and `public/` to `.next/standalone/public`.
+3. Run `node .next/standalone/server.js` with the variables from section 2 set. The repo uses systemd and nginx configs from `deploy/`.
+4. Apply any new `db/migrations/` files before you start the new build.
 
 ---
 

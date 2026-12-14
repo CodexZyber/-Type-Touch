@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { cookies } from 'next/headers';
+import { authMode, STUDENT_HANDOFF_COOKIE } from '@/lib/auth/zoho';
 import { normalizeStudentEmail, SCHOOL_EMAIL_MESSAGE } from '../../../../scripts/student-email.mjs';
 import { EventService } from '@/lib/store/event-store';
 import { requireAdminSession } from '@/lib/auth/admin-auth';
@@ -54,8 +56,9 @@ export async function GET(request: Request) {
 }
 
 /**
- * Student sign-in. Only students the host created (scripts/students-add.mjs) can enter;
- * there is no open registration. `{action: 'logout', participantId, sessionId}` signs out.
+ * Student sign-in. Password mode (dev): only students the host created (scripts/students-add.mjs).
+ * Zoho mode: sign-in happens at /api/auth/zoho/*; `{action: 'claim'}` picks up the result.
+ * `{action: 'logout', participantId, sessionId}` signs out.
  */
 export async function POST(request: Request) {
   try {
@@ -66,6 +69,19 @@ export async function POST(request: Request) {
         await EventService.logoutStudent(body.participantId, body.sessionId);
       }
       return NextResponse.json({ success: true });
+    }
+
+    // After Zoho sign-in: hand the participant (with its session id) to the page once.
+    if (body?.action === 'claim') {
+      const [participantId, sessionId] = (cookies().get(STUDENT_HANDOFF_COOKIE)?.value || '').split('.');
+      cookies().set(STUDENT_HANDOFF_COOKIE, '', { path: '/api/participants', maxAge: 0 });
+      const found = participantId ? await EventService.getParticipant(participantId) : null;
+      const participant = found && sessionId && found.session_id === sessionId ? found : null;
+      return NextResponse.json({ success: Boolean(participant), participant });
+    }
+
+    if (authMode() === 'zoho') {
+      return NextResponse.json({ success: false, error: 'Sign in with Zoho.' }, { status: 403 });
     }
 
     const submittedEmail = typeof body?.email === 'string' ? body.email : '';

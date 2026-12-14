@@ -11,6 +11,7 @@ import {
 import StatusPanel from '@/components/admin/StatusPanel';
 import AttemptHistoryModal from '@/components/admin/AttemptHistoryModal';
 import DisqualifyModal from '@/components/admin/DisqualifyModal';
+import HostsPanel from '@/components/admin/HostsPanel';
 import FinalStandings from '@/components/final/FinalStandings';
 import { pickPassage } from '@/lib/passages';
 import { PassageMode } from '@/types';
@@ -1076,6 +1077,9 @@ export default function AdminDashboardPage() {
           </table>
         </div>
       </div>
+
+      <HostsPanel />
+
       <AttemptHistoryModal
         participant={selectedParticipantForHistory}
         onClose={() => setSelectedParticipantForHistory(null)}

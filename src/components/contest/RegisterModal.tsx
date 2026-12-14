@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Participant } from '@/types';
-import { saveParticipant } from '@/lib/utils/participant-session';
+import { saveParticipant, SIGNIN_ERRORS } from '@/lib/utils/participant-session';
 import { normalizeStudentEmail, SCHOOL_EMAIL_MESSAGE } from '../../../scripts/student-email.mjs';
 import { AlertCircle, ArrowRight, X } from 'lucide-react';
 
@@ -20,6 +20,22 @@ export default function RegisterModal({ eventId, onRegistered, onClose }: Regist
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [mode, setMode] = useState<'zoho' | 'password' | null>(null);
+
+  useEffect(() => {
+    fetch('/api/auth/mode')
+      .then((res) => res.json())
+      .then((data) => setMode(data.mode === 'zoho' ? 'zoho' : 'password'))
+      .catch(() => setMode('password'));
+    // Back from a failed Zoho sign-in
+    const url = new URL(window.location.href);
+    const code = url.searchParams.get('signin_error');
+    if (code) {
+      setError(SIGNIN_ERRORS[code] || SIGNIN_ERRORS.zoho_error);
+      url.searchParams.delete('signin_error');
+      window.history.replaceState(null, '', url.toString());
+    }
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -71,7 +87,9 @@ export default function RegisterModal({ eventId, onRegistered, onClose }: Regist
         <span className="ts-eyebrow block mb-2">Enter the contest</span>
         <h3 className="text-xl font-bold text-slate-900 mb-1">Who&apos;s typing?</h3>
         <p className="text-sm text-slate-500 mb-5">
-          Use your Tensor School or AlgoUniversity email and the contest password from your host.
+          {mode === 'zoho'
+            ? 'Sign in with your Tensor School or AlgoUniversity Zoho account.'
+            : 'Use your Tensor School or AlgoUniversity email and the contest password from your host.'}
         </p>
 
         {error && (
@@ -81,6 +99,19 @@ export default function RegisterModal({ eventId, onRegistered, onClose }: Regist
           </div>
         )}
 
+        {mode === 'zoho' && (
+          <div className="space-y-4">
+            <a href="/api/auth/zoho/start" className="btn-primary w-full">
+              <span>Sign in with Zoho</span>
+              <ArrowRight className="w-4 h-4" />
+            </a>
+            <p className="text-[11px] text-center text-slate-400">
+              Signing in here signs you out on any other device.
+            </p>
+          </div>
+        )}
+
+        {mode === 'password' && (
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="ts-label" htmlFor="reg-email">
@@ -123,6 +154,7 @@ export default function RegisterModal({ eventId, onRegistered, onClose }: Regist
             Signing in here signs you out on any other device.
           </p>
         </form>
+        )}
       </div>
     </div>
   );

@@ -10,3 +10,9 @@ export function normalizeStudentEmail(value) {
   const match = EMAIL_FORMAT.exec(email);
   return email.length <= 254 && match && SCHOOL_EMAIL_DOMAINS.includes(match[1]) ? email : null;
 }
+
+/** Staff (host-eligible) addresses: school domains except the student one. @param {string} email */
+export function isStaffEmail(email) {
+  const domain = email.split('@')[1];
+  return domain === 'tensorschool.com' || domain === 'algouniversity.com';
+}

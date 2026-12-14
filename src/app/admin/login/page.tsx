@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Shield, Lock, User, ArrowRight, AlertCircle } from 'lucide-react';
+import { SIGNIN_ERRORS } from '@/lib/utils/participant-session';
 
 export default function AdminLoginPage() {
   const router = useRouter();
@@ -10,6 +11,16 @@ export default function AdminLoginPage() {
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [mode, setMode] = useState<'zoho' | 'password' | null>(null);
+
+  useEffect(() => {
+    fetch('/api/auth/mode')
+      .then((res) => res.json())
+      .then((data) => setMode(data.mode === 'zoho' ? 'zoho' : 'password'))
+      .catch(() => setMode('password'));
+    const code = new URL(window.location.href).searchParams.get('error');
+    if (code) setError(SIGNIN_ERRORS[code] || SIGNIN_ERRORS.zoho_error);
+  }, []);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -67,6 +78,17 @@ export default function AdminLoginPage() {
           </div>
         )}
 
+        {mode === 'zoho' && (
+          <a
+            href="/api/auth/zoho/start?portal=admin"
+            className="w-full py-3 rounded-xl font-bold text-white bg-indigo-700 hover:bg-indigo-800 transition-all text-sm shadow-glow-indigo flex items-center justify-center space-x-2"
+          >
+            <span>Sign in with Zoho</span>
+            <ArrowRight className="w-4 h-4" />
+          </a>
+        )}
+
+        {mode === 'password' && (
         <form onSubmit={handleLogin} className="space-y-4 text-left">
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1.5">
@@ -114,6 +136,7 @@ export default function AdminLoginPage() {
             <ArrowRight className="w-4 h-4" />
           </button>
         </form>
+        )}
       </div>
     </div>
   );

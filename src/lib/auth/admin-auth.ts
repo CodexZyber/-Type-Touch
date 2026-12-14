@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
+import { authMode } from '@/lib/auth/zoho';
+import { isStaffEmail } from '../../../scripts/student-email.mjs';
 
 export const ADMIN_COOKIE_NAME = 'mactober_admin_session';
 export const SESSION_DURATION_SECONDS = 8 * 60 * 60; // 8 hours
@@ -204,16 +206,42 @@ export function verifySessionToken(token: string | undefined | null): AdminSessi
       return null;
     }
 
-    // Check username matches configured admin
-    const configuredUser = process.env.ADMIN_USERNAME;
-    if (!configuredUser || !constantTimeCompare(sessionData.username, configuredUser)) {
-      return null;
+    // Password mode: the one configured admin. Zoho mode: a host email, checked
+    // against admin_emails by verifyAdminSession.
+    if (authMode() === 'password') {
+      const configuredUser = process.env.ADMIN_USERNAME;
+      if (!configuredUser || !constantTimeCompare(sessionData.username, configuredUser)) {
+        return null;
+      }
     }
 
     return sessionData;
   } catch {
     return null;
   }
+}
+
+/**
+ * verifySessionToken plus, with AUTH_MODE=zoho, a live check that the email is still a host,
+ * so removing a host from the dashboard ends their session at once.
+ */
+export async function verifyAdminSession(token: string | undefined | null): Promise<AdminSession | null> {
+  const session = verifySessionToken(token);
+  if (!session || authMode() === 'password') return session;
+  // Lazy import: event-store imports this module for verifyPassword.
+  const { EventService } = await import('@/lib/store/event-store');
+  return isStaffEmail(session.username) && (await EventService.isAdminEmail(session.username)) ? session : null;
+}
+
+/** Sets the signed admin session cookie for `username` (a host email in zoho mode). */
+export function setAdminCookie(response: NextResponse, username: string) {
+  response.cookies.set(ADMIN_COOKIE_NAME, createSessionToken(username), {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+    maxAge: SESSION_DURATION_SECONDS,
+  });
 }
 
 /**
@@ -254,7 +282,7 @@ export async function requireAdminSession(request?: Request): Promise<
     if (match) token = match[1];
   }
 
-  const session = verifySessionToken(token);
+  const session = await verifyAdminSession(token);
 
   if (!session) {
     return {

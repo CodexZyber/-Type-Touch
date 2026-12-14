@@ -58,6 +58,23 @@ CREATE TABLE IF NOT EXISTS student_accounts (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_student_accounts_username ON student_accounts (lower(username));
 
+-- Zoho sign-in (008_zoho_login.sql): host emails and the AlgoSpace student roster.
+CREATE TABLE IF NOT EXISTS admin_emails (
+    email TEXT PRIMARY KEY CHECK (email = lower(email)),
+    added_by TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+INSERT INTO admin_emails (email, added_by) VALUES ('saurav@tensorschool.com', 'migration')
+ON CONFLICT (email) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS student_roster (
+    email TEXT PRIMARY KEY CHECK (email = lower(email)),
+    name TEXT,
+    student_id TEXT,
+    section TEXT,
+    imported_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- 3. ATTEMPTS TABLE
 CREATE TABLE IF NOT EXISTS attempts (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
