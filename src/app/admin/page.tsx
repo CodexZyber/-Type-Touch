@@ -40,6 +40,8 @@ export default function AdminDashboardPage() {
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
+  const [resetting, setResetting] = useState(false);
+  const [resetNotice, setResetNotice] = useState('');
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
 
   // Passage & Settings Editing
@@ -175,11 +177,39 @@ export default function AdminDashboardPage() {
     return () => clearInterval(interval);
   }, []);
 
+  const resetLeaderboard = async () => {
+    if (!stats || resetting || !window.confirm(
+      'Reset the qualifier and Grand Final leaderboards? This cancels tests in progress and restores attempt limits. ' +
+      'The event clock, finalist list, student accounts and disqualifications stay the same. Admins can still view past attempts.'
+    )) return;
+    setResetting(true);
+    setResetNotice('');
+    try {
+      const response = await fetch('/api/event', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'reset_leaderboard',
+          eventId: stats.event.id,
+          leaderboardVersion: stats.event.leaderboard_version,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.error || 'Reset failed.');
+      setResetNotice('Leaderboard reset. Previous attempts are archived.');
+      await loadAdminData();
+    } catch (error) {
+      setResetNotice(error instanceof Error ? error.message : 'Could not reset the leaderboard.');
+    } finally {
+      setResetting(false);
+    }
+  };
+
   // Event Control Handlers
   const handleEventAction = async (action: 'start' | 'pause' | 'end' | 'reset' | 'start_final' | 'end_final') => {
     if (action === 'reset') {
       const confirmed = window.confirm(
-        'Are you sure you want to RESET the event? This will clear all recorded attempts.'
+        'Are you sure you want to RESET the event? This stops both rounds and permanently deletes all attempts, including archived scores.'
       );
       if (!confirmed) return;
     }
@@ -445,6 +475,18 @@ export default function AdminDashboardPage() {
               <RotateCcw className="w-3.5 h-3.5" />
               <span>RESET ALL</span>
             </button>
+          </div>
+
+          <div className="border-t border-slate-200 pt-4 space-y-2">
+            <button type="button" disabled={!stats || resetting} onClick={resetLeaderboard}
+              className="btn-secondary w-full text-sm disabled:opacity-50">
+              <RotateCcw className="w-4 h-4" aria-hidden />
+              {resetting ? 'Resetting…' : 'Reset leaderboard'}
+            </button>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Clears both rounds’ scores and restores attempts. The event clock keeps running.
+            </p>
+            <p role="status" className="text-xs font-semibold text-indigo-700">{resetNotice}</p>
           </div>
 
           {/* Grand Final Controls */}

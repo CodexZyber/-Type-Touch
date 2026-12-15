@@ -13,6 +13,7 @@ export interface AttemptTimelinePoint {
 }
 
 export interface ChampionshipEvent {
+  leaderboard_version: number;
   id: string;
   name: string;
   subtitle?: string | null;
@@ -54,6 +55,7 @@ export interface Participant {
 }
 
 export interface TypingAttempt {
+  leaderboard_version: number;
   id: string;
   event_id: string;
   participant_id: string;
@@ -131,28 +133,4 @@ export interface AdminStats {
   finalists: LeaderboardEntry[];
   finalStandings: FinalStanding[];
   currentServerTime: string;
-}
-
-export interface SubmissionPayload {
-  eventId: string;
-  participantId: string;
-  sessionId: string;
-  startedAt: string;
-  completedAt: string;
-  elapsedSeconds: number;
-  tabSwitches?: number;
-  /** Which round this attempt belongs to; defaults to QUALIFIER. */
-  round?: RoundKind;
-  passageText: string;
-  typedText: string;
-  /** Keystroke counters tracked by the client; the server clamps them against typedText. */
-  totalKeystrokes?: number;
-  incorrectKeystrokes?: number;
-  corrections?: number;
-  /** Per-second timeline recorded by the client (informational; sanitized server-side). */
-  timeline?: AttemptTimelinePoint[];
-  /** @deprecated derived server-side from typedText; kept for old clients */
-  correctCharacters?: number;
-  incorrectCharacters?: number;
-  totalCharacters?: number;
 }

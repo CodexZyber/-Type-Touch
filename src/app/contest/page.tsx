@@ -249,6 +249,7 @@ export default function ContestPage() {
         <div className="flex-1 w-full">
           {participant ? (
             <TypingInterface
+              key={event?.leaderboard_version}
               event={event!}
               participant={participant}
               serverOffsetMs={serverOffsetMs}

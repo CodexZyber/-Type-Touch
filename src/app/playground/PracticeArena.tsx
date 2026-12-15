@@ -5,6 +5,7 @@ import {
   CheckCircle2, CircleX, Flag, Gauge, Infinity as Endless, Keyboard, Pause,
   Play, RotateCcw, Shuffle, Target, Timer,
 } from 'lucide-react';
+import ManualTypingField from '@/components/ManualTypingField';
 import { advance, edit, newPractice, practiceMetrics, type Practice } from '@/lib/practice';
 import { formatDuration } from '@/lib/utils/timer';
 
@@ -58,7 +59,7 @@ export default function PracticeArena() {
     }
   }, [phase]);
 
-  // A phone keyboard can shrink only the visual viewport, leaving the layout unchanged.
+  // Keep the exercise visible when the window is resized.
   useEffect(() => {
     if (!focused) return;
     const viewport = window.visualViewport;
@@ -167,34 +168,26 @@ export default function PracticeArena() {
             <div className="p-4 sm:p-8">
               <div className="relative rounded-lg focus-within:ring-2 focus-within:ring-offset-8 focus-within:ring-offset-white focus-within:ring-indigo-300">
                 <Passage passage={passage} typed={typed} />
-                <textarea
+                <ManualTypingField
                   ref={input}
                   aria-label="Type the practice text"
                   aria-describedby="passage practice-hint"
                   className="absolute inset-0 w-full h-full cursor-text resize-none opacity-0 text-base"
-                  autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
                   value={typed} maxLength={passage.length}
                   onFocus={() => setFocused(true)}
                   onBlur={() => setFocused(false)}
-                  onSelect={e => {
-                    // The highlighted character is always the next position to type.
-                    const field = e.currentTarget;
-                    const end = field.value.length;
-                    if (field.selectionStart !== end || field.selectionEnd !== end) field.setSelectionRange(end, end);
-                  }}
-                  onChange={e => {
+                  onEdit={text => {
                     setPasteBlocked(false);
-                    setPractice(edit(practice, e.currentTarget.value, performance.now()));
+                    setPractice(edit(practice, text, performance.now()));
                   }}
-                  onPaste={e => { e.preventDefault(); setPasteBlocked(true); }}
-                  onDrop={e => e.preventDefault()}
+                  onBlocked={() => setPasteBlocked(true)}
                 />
               </div>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-8 py-4 border-t border-slate-200">
-              <p id="practice-hint" className={`flex items-center gap-2 text-sm text-slate-600 ${active ? 'w-full sm:w-auto' : ''}`}>
+              <p id="practice-hint" role="status" className={`flex items-center gap-2 text-sm text-slate-600 ${active ? 'w-full sm:w-auto' : ''}`}>
                 <Keyboard size={17} aria-hidden />
-                {pasteBlocked ? 'Type the text instead of pasting.' : !focused ? 'Tap the text to type' :
+                {pasteBlocked ? 'Use your keyboard to type one character at a time.' : !focused ? 'Click the text to type' :
                   active ? 'Use Backspace to correct a mistake' : 'Start typing to begin'}
               </p>
               <div className="flex flex-wrap items-center gap-2">

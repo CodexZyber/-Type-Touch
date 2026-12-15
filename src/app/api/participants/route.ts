@@ -17,11 +17,16 @@ export async function GET(request: Request) {
     // The participant record (with its session id) only goes back to the session that owns it;
     // participant ids are public on the leaderboard.
     if (participantId) {
+      const includeArchive = searchParams.get('history') === 'all';
+      if (includeArchive) {
+        const auth = await requireAdminSession(request);
+        if (!auth.authorized) return auth.response;
+      }
       const sessionId = searchParams.get('sessionId');
       const found = await EventService.getParticipant(participantId);
       const participant = found && sessionId && found.session_id === sessionId ? found : null;
-      const attempts = await EventService.getParticipantAttempts(participantId);
       const event = await EventService.getActiveEvent();
+      const attempts = await EventService.getParticipantAttempts(participantId, includeArchive);
       const maxAttempts = event.max_attempts;
       const attemptsCount = attempts.length;
       const attemptsRemaining = maxAttempts !== null ? Math.max(0, maxAttempts - attemptsCount) : null;
@@ -30,6 +35,7 @@ export async function GET(request: Request) {
         // null when the server doesn't know this id (e.g. stale browser storage)
         participant,
         attempts,
+        leaderboardVersion: event.leaderboard_version,
         attemptsCount,
         maxAttempts,
         attemptsRemaining,

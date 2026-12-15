@@ -3,7 +3,6 @@ import {
   Participant,
   TypingAttempt,
   LeaderboardEntry,
-  SubmissionPayload,
   AdminStats,
   RoundKind,
   FinalStanding,
@@ -12,8 +11,12 @@ import { computeAttemptMetrics, isQualifiedAttempt, sanitizeTimeline, calculateC
 import { pickPassage } from '@/lib/passages';
 import { getPool, isUuid } from '@/lib/db/postgres';
 import { verifyPassword } from '@/lib/auth/admin-auth';
+import {
+  sameAttempt, verifyEdits, liveMetrics, SUBMISSION_GRACE_MS,
+  type AttemptIdentity, type AttemptStart, type AttemptProgress, type AttemptSubmission,
+} from '@/lib/attempt-integrity';
 import crypto from 'node:crypto';
-import { notifyChange, clearProgress, getProgress } from '@/lib/realtime/live';
+import { notifyChange, clearProgress, getProgress, setProgress } from '@/lib/realtime/live';
 
 // Initial Official Passage for the Tensor School Typing Championship
 export const OFFICIAL_PASSAGE =
@@ -36,6 +39,7 @@ class MemoryDataStore {
 
   constructor() {
     this.event = {
+      leaderboard_version: 0,
       id: '00000000-0000-0000-0000-000000000001',
       name: 'Tensor Touch Typing contest',
       subtitle: 'Type fast. Type clean. Climb the leaderboard.',
@@ -100,6 +104,7 @@ class MemoryDataStore {
       const correctChars = totalChars - typos;
 
       const att: TypingAttempt = {
+        leaderboard_version: this.event.leaderboard_version,
         tab_switches: 0,
         round: 'QUALIFIER',
         id: `att_${s.id}`,
@@ -164,7 +169,10 @@ const EVENT_UPDATABLE_COLUMNS = [
 /** Columns stored as JSONB: pg would otherwise serialize a JS array as a Postgres array literal. */
 const JSON_COLUMNS = new Set<string>(['finalist_ids']);
 
-const ROUND_WINDOW_GRACE_MS = 5000;
+// One Node process, like the SSE hub. A restart invalidates unfinished tests.
+const activeAttempts: Map<string, AttemptStart> = globalAny.__tensorActiveAttempts ??= new Map();
+const leaderboardCache: Map<string, { expires: number; promise: Promise<LeaderboardEntry[]> }> =
+  globalAny.__tensorLeaderboardCache ??= new Map();
 
 /** The official window of a round; attempts outside it never count. */
 function roundWindow(event: ChampionshipEvent, round: RoundKind): { start: string | null; end: string | null } {
@@ -174,9 +182,10 @@ function roundWindow(event: ChampionshipEvent, round: RoundKind): { start: strin
 }
 
 function inRoundWindow(event: ChampionshipEvent, round: RoundKind, attempt: TypingAttempt): boolean {
+  if (attempt.leaderboard_version !== event.leaderboard_version) return false;
   const { start, end } = roundWindow(event, round);
   if (start && new Date(attempt.started_at).getTime() < new Date(start).getTime()) return false;
-  if (end && new Date(attempt.completed_at).getTime() > new Date(end).getTime() + ROUND_WINDOW_GRACE_MS) return false;
+  if (end && new Date(attempt.completed_at).getTime() > new Date(end).getTime() + SUBMISSION_GRACE_MS) return false;
   return true;
 }
 
@@ -200,7 +209,6 @@ const PG_FOREIGN_KEY_VIOLATION = '23503';
 // Every student and screen polls the public leaderboard, so concurrent polls share
 // one query and reuse the result briefly. Cleared on any write that affects ranking.
 const LEADERBOARD_CACHE_MS = 1000;
-const leaderboardCache = new Map<string, { expires: number; promise: Promise<LeaderboardEntry[]> }>();
 
 /** Invalidate cached rankings and push a fresh snapshot to live viewers. */
 function rankingsChanged(): void {
@@ -281,6 +289,7 @@ export class EventService {
    * Updates event configuration (Admin)
    */
   static async updateEvent(updates: Partial<ChampionshipEvent>): Promise<ChampionshipEvent> {
+    if ('leaderboard_version' in updates) throw new Error('Use the leaderboard reset control.');
     const activeEvent = await this.getActiveEvent();
 
     // 1. Lock check: Do not allow configuration changes that create inconsistent attempts during a LIVE round (Requirement 4)
@@ -480,6 +489,33 @@ export class EventService {
     });
   }
 
+  /** Start a fresh scoreboard without deleting history or changing the round. */
+  static async resetLeaderboard(eventId: string, version: number): Promise<ChampionshipEvent> {
+    const active = await this.getActiveEvent();
+    const stale = 'The leaderboard has changed. Refresh the dashboard and try again.';
+    if (!Number.isInteger(version) || eventId !== active.id || active.leaderboard_version !== version) throw new Error(stale);
+    const pool = getPool();
+    let event: ChampionshipEvent;
+    if (pool) {
+      const { rows } = await pool.query<ChampionshipEvent>(
+        `UPDATE events SET leaderboard_version = leaderboard_version + 1, updated_at = now()
+         WHERE id = $1 AND leaderboard_version = $2 RETURNING *`, [eventId, version]
+      );
+      if (!rows.length) throw new Error(stale);
+      event = normalizeEvent(rows[0]);
+    } else {
+      active.leaderboard_version++;
+      active.updated_at = new Date().toISOString();
+      event = active;
+    }
+    for (const [id, start] of activeAttempts) {
+      if (start.eventId === eventId && start.leaderboardVersion === version) activeAttempts.delete(id);
+    }
+    clearProgress();
+    rankingsChanged();
+    return event;
+  }
+
   /**
    * Resets the event (qualifier round and Grand Final)
    */
@@ -487,6 +523,7 @@ export class EventService {
     const pool = getPool();
     const active = await this.getActiveEvent();
 
+    activeAttempts.clear();
     if (clearAttempts) {
       if (pool) {
         await pool.query('DELETE FROM attempts WHERE event_id = $1', [active.id]);
@@ -839,80 +876,95 @@ export class EventService {
     if (participant && participant.session_id === sessionId) participant.session_id = retired;
   }
 
-  /**
-   * Submits a typing attempt with strict server-side validation and anti-cheat
-   */
-  static async submitAttempt(payload: SubmissionPayload): Promise<{
-    attempt: TypingAttempt;
-    isPersonalBest: boolean;
-    personalBestWpm: number;
-    leaderboardRank: number;
-    attemptsUsed: number;
-    maxAttempts: number | null;
-    attemptsRemaining: number | null;
-  }> {
-    const event = await this.getActiveEvent();
-    const now = new Date();
-    const round: RoundKind = payload.round === 'FINAL' ? 'FINAL' : 'QUALIFIER';
-
-    // 0. Only the signed-in session may submit (participant ids are public on the leaderboard)
-    const participant = await this.getParticipant(payload.participantId);
-    if (!participant || !payload.sessionId || participant.session_id !== payload.sessionId) {
+  private static async attemptContext(input: AttemptIdentity, submitting = false) {
+    const { round, participantId, sessionId, eventId, leaderboardVersion } = input;
+    if ((round !== 'QUALIFIER' && round !== 'FINAL') || !participantId || !sessionId) {
+      throw new Error('Missing round or participant identity.');
+    }
+    const [event, participant] = await Promise.all([this.getActiveEvent(), this.getParticipant(participantId)]);
+    if (!participant || participant.session_id !== sessionId || participant.event_id !== event.id) {
       throw new Error('Your session has expired or you signed in elsewhere. Please sign in again.');
     }
-
-    // 1. Validate round status
-    if (round === 'FINAL') {
-      if (event.final_status !== 'LIVE') {
-        throw new Error('Final-round attempts are only allowed while the Grand Final is LIVE.');
-      }
-      if (!event.finalist_ids.includes(payload.participantId)) {
-        throw new Error('Only seeded finalists can take part in the Grand Final.');
-      }
-    } else if (event.status !== 'LIVE') {
-      throw new Error('Attempts are only allowed while the championship is LIVE.');
+    if (participant.disqualified) throw new Error('You are disqualified from this contest.');
+    if (event.id !== eventId || event.leaderboard_version !== leaderboardVersion) {
+      throw new Error('The leaderboard has changed. Refresh and start a new test.');
     }
-
-    // 2. Validate timing: reject if the round's end time passed
-    const windowEnd = roundWindow(event, round).end;
-    if (windowEnd && now.getTime() > new Date(windowEnd).getTime() + ROUND_WINDOW_GRACE_MS) {
-      throw new Error(
-        round === 'FINAL'
-          ? 'The Grand Final has ended. No more attempts are accepted.'
-          : 'The competition has ended. No more attempts are accepted.'
-      );
+    const { start, end } = roundWindow(event, round);
+    const now = Date.now();
+    const status = round === 'FINAL' ? event.final_status : event.status;
+    const endMs = end ? Date.parse(end) : 0;
+    const grace = submitting && status === 'ENDED' && now >= endMs && now <= endMs + SUBMISSION_GRACE_MS;
+    if (!start || !end || now < Date.parse(start) || (!grace && (status !== 'LIVE' || now >= endMs))) {
+      throw new Error('This round is not live.');
     }
-
-    // 3. Enforce Maximum Attempts Limit (Requirement 1.D, 8, 9) — counted per round, inside its window
-    const userAttempts = (await this.getParticipantAttempts(payload.participantId)).filter(
-      (a) => (a.round || 'QUALIFIER') === round && inRoundWindow(event, round, a)
+    if (round === 'FINAL' && !event.finalist_ids.includes(participantId)) {
+      throw new Error('Only seeded finalists can take part in the Grand Final.');
+    }
+    const userAttempts = (await this.getParticipantAttempts(participantId)).filter(
+      a => a.round === round && inRoundWindow(event, round, a)
     );
-    if (event.max_attempts !== null && event.max_attempts > 0) {
-      if (userAttempts.length >= event.max_attempts) {
-        throw new Error(
-          `Maximum attempts reached (${event.max_attempts} / ${event.max_attempts}). No further attempts are permitted.`
-        );
-      }
+    if (event.max_attempts && userAttempts.length >= event.max_attempts) {
+      throw new Error('You have used all your attempts for this round.');
     }
+    return { event, userAttempts, start, end, endMs };
+  }
 
-    // 4. Server-side Score Calculation (Do NOT trust client WPM/Accuracy).
-    //    Correct / incorrect characters are recomputed from the typed text against the
-    //    event's own passage; keystroke counters are clamped so they cannot flatter the result.
-    const typedText = typeof payload.typedText === 'string' ? payload.typedText : '';
+  static async startAttempt(input: AttemptIdentity) {
+    const { event, start, end, endMs } = await this.attemptContext(input);
+    const startedMs = Date.now();
+    const durationMs = Math.min(event.test_duration * 1000, endMs - startedMs);
+    if (durationMs < 1000) throw new Error('There is no time left for another attempt.');
+    for (const [id, entry] of activeAttempts) {
+      if (entry.startedMs + entry.durationMs + SUBMISSION_GRACE_MS < startedMs) activeAttempts.delete(id);
+    }
+    const attemptId = crypto.randomUUID();
+    const { eventId, participantId, sessionId, round, leaderboardVersion } = input;
+    // Starting again supersedes a previous tab, including abandoned tests.
+    activeAttempts.set(participantId, {
+      eventId, participantId, sessionId, round, leaderboardVersion, attemptId,
+      roundStart: start, roundEnd: end, startedMs, durationMs,
+    });
+    return { attemptId, durationMs };
+  }
+
+  static reportFinalProgress(input: AttemptProgress, event: ChampionshipEvent): boolean {
+    const start = activeAttempts.get(input.participantId);
+    if (!start || start.round !== 'FINAL' || !sameAttempt(start, input, event)) return false;
+    const now = Date.now();
+    if (now > start.startedMs + start.durationMs) return false;
+    const metrics = liveMetrics(start, input.edits, passageForRound(event, 'FINAL').length, now);
+    setProgress({
+      participant_id: input.participantId, ...metrics,
+      state: 'TYPING', updated_at: new Date(now).toISOString(),
+    });
+    return true;
+  }
+
+  static async submitAttempt(input: AttemptSubmission) {
+    const now = Date.now();
+    const { event, userAttempts } = await this.attemptContext(input, true);
+    const start = activeAttempts.get(input.participantId);
+    if (!start || !sameAttempt(start, input, event)) {
+      throw new Error('This attempt has expired or was already submitted. Start a new test.');
+    }
+    // Consume synchronously before any further await, including the database insert.
+    activeAttempts.delete(input.participantId);
+    const verified = verifyEdits(start, input, passageForRound(event, input.round), now);
+    return this.saveScore(event, userAttempts, {
+      ...verified, participantId: input.participantId, round: input.round, typedText: input.typedText,
+      tabSwitches: Number.isSafeInteger(input.tabSwitches) ? Math.max(0, Math.min(10000, input.tabSwitches)) : 0,
+    });
+  }
+
+  private static async saveScore(
+    event: ChampionshipEvent, userAttempts: TypingAttempt[],
+    payload: ReturnType<typeof verifyEdits> & {
+      participantId: string; round: RoundKind; typedText: string; tabSwitches: number;
+    }
+  ) {
+    const { round, typedText, elapsedSeconds: effectiveElapsedSecs } = payload;
     const passage = passageForRound(event, round);
-    if (typedText.length > passage.length) {
-      throw new Error('Typed text is longer than the passage.');
-    }
-
-    // Timing: actual time typed (sub-second precision), bounded by the configured test duration.
-    // An attempt that finishes the passage early is scored over the time it actually took.
-    const configuredDuration = event.test_duration || 60;
-    const reportedElapsed = Number(payload.elapsedSeconds);
-    const effectiveElapsedSecs =
-      Number.isFinite(reportedElapsed) && reportedElapsed > 0
-        ? Math.round(Math.min(configuredDuration, Math.max(1, reportedElapsed)) * 100) / 100
-        : configuredDuration;
-
+    const configuredDuration = event.test_duration;
     const metrics = computeAttemptMetrics({
       passage,
       typedText,
@@ -928,7 +980,8 @@ export class EventService {
 
     // 5. Save attempt
     const attemptData: Omit<TypingAttempt, 'id'> = {
-      tab_switches: payload.tabSwitches || 0,
+      leaderboard_version: event.leaderboard_version,
+      tab_switches: payload.tabSwitches,
       round,
       event_id: event.id,
       participant_id: payload.participantId,
@@ -962,10 +1015,13 @@ export class EventService {
       try {
         const { rows } = await pool.query<TypingAttempt>(
           `INSERT INTO attempts (${columns.join(', ')})
-           VALUES (${columns.map((_, i) => `$${i + 1}`).join(', ')})
+           SELECT ${columns.map((_, i) => `$${i + 1}`).join(', ')}
+           FROM events WHERE id = $${columns.length + 1} AND leaderboard_version = $${columns.length + 2}
            RETURNING *`,
-          columns.map((col) => (col === 'timeline' ? JSON.stringify(attemptData[col]) : attemptData[col]))
+          [...columns.map(col => col === 'timeline' ? JSON.stringify(attemptData[col]) : attemptData[col]),
+            event.id, event.leaderboard_version]
         );
+        if (!rows.length) throw new Error('The leaderboard was reset. Start a new test.');
         attempt = rows[0];
       } catch (err: any) {
         if (err?.code === PG_FOREIGN_KEY_VIOLATION) {
@@ -1075,7 +1131,8 @@ export class EventService {
 
     for (const p of participants) {
       const pAttempts = memoryStore.attempts.filter(
-        (a) => a.participant_id === p.id && a.event_id === eventId && (a.round || 'QUALIFIER') === round
+        (a) => a.participant_id === p.id && a.event_id === eventId && (a.round || 'QUALIFIER') === round &&
+          a.leaderboard_version === event.leaderboard_version
       );
       const qualifying = pAttempts.filter((a) => a.qualified && inRoundWindow(event, round, a));
 
@@ -1201,19 +1258,22 @@ export class EventService {
   /**
    * Retrieves participant attempt history
    */
-  static async getParticipantAttempts(participantId: string): Promise<TypingAttempt[]> {
+  static async getParticipantAttempts(participantId: string, includeArchive = false): Promise<TypingAttempt[]> {
     const pool = getPool();
     if (pool) {
       if (!isUuid(participantId)) return [];
       const { rows } = await pool.query<TypingAttempt>(
-        'SELECT * FROM attempts WHERE participant_id = $1 ORDER BY created_at DESC',
-        [participantId]
+        `SELECT a.* FROM attempts a JOIN events e ON a.event_id = e.id
+         WHERE a.participant_id = $1 AND ($2 OR a.leaderboard_version = e.leaderboard_version)
+         ORDER BY a.created_at DESC`,
+        [participantId, includeArchive]
       );
       return rows;
     }
 
     return memoryStore.attempts
-      .filter((a) => a.participant_id === participantId)
+      .filter(a => a.participant_id === participantId &&
+        (includeArchive || a.leaderboard_version === memoryStore.event.leaderboard_version))
       .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   }
 
@@ -1227,8 +1287,9 @@ export class EventService {
       const { rows } = await pool.query<Participant>(
         `SELECT p.*,
                 (SELECT COUNT(*) FROM attempts a
-                  WHERE a.participant_id = p.id AND a.event_id = p.event_id) AS attempts_count
-         FROM participants p
+                  WHERE a.participant_id = p.id AND a.event_id = p.event_id AND
+                        a.leaderboard_version = e.leaderboard_version) AS attempts_count
+         FROM participants p JOIN events e ON e.id = p.event_id
          WHERE p.event_id = $1
          ORDER BY p.created_at DESC`,
         [eventId]
@@ -1240,7 +1301,8 @@ export class EventService {
       .filter((p) => p.event_id === eventId)
       .map((p) => {
         const count = memoryStore.attempts.filter(
-          (a) => a.participant_id === p.id && a.event_id === eventId
+          (a) => a.participant_id === p.id && a.event_id === eventId &&
+            a.leaderboard_version === memoryStore.event.leaderboard_version
         ).length;
         return {
           ...p,
@@ -1288,18 +1350,7 @@ export class EventService {
     const leaderboard = await this.getLeaderboard(event.id);
     const allParticipants = await this.getAllParticipants(event.id);
 
-    let totalAttemptsCount = 0;
-    const pool = getPool();
-    if (pool) {
-      const { rows } = await pool.query<{ count: number }>(
-        'SELECT COUNT(*) AS count FROM attempts WHERE event_id = $1',
-        [event.id]
-      );
-      totalAttemptsCount = rows[0]?.count || 0;
-    } else {
-      totalAttemptsCount = memoryStore.attempts.filter((a) => a.event_id === event.id).length;
-    }
-
+    const totalAttemptsCount = allParticipants.reduce((sum, p) => sum + (p.attempts_count || 0), 0);
     const qualifiedCount = leaderboard.length;
     const finalists = leaderboard.slice(0, event.finalists_count || 2);
     const finalStandings = await this.getFinalStandings(event);
@@ -1346,14 +1397,15 @@ export class EventService {
         chars[idx] = chars[idx] === 'x' ? 'z' : 'x';
       }
 
-      await this.submitAttempt({
-        eventId: event.id,
-        participantId: p.id,
-        sessionId: p.session_id,
+      const { userAttempts } = await this.attemptContext({
+        eventId: event.id, participantId: p.id, sessionId: p.session_id,
+        leaderboardVersion: event.leaderboard_version, round: 'QUALIFIER',
+      });
+      await this.saveScore(event, userAttempts, {
+        participantId: p.id, round: 'QUALIFIER', tabSwitches: 0, timeline: [],
         startedAt: new Date(Date.now() - duration * 1000).toISOString(),
         completedAt: new Date().toISOString(),
         elapsedSeconds: duration,
-        passageText: event.passage,
         typedText: chars.join(''),
         totalKeystrokes: totalChars + (mistypes - typos),
         incorrectKeystrokes: mistypes,

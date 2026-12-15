@@ -1,13 +1,8 @@
 import { NextResponse } from 'next/server';
 import { EventService } from '@/lib/store/event-store';
-import { setProgress } from '@/lib/realtime/live';
+import { desktopRequest, DEVICE_MESSAGE } from '@/lib/device';
 
 export const dynamic = 'force-dynamic';
-
-const clamp = (n: unknown, lo: number, hi: number) => {
-  const v = Number(n);
-  return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : lo;
-};
 
 /**
  * Finalists report their in-progress attempt (about once a second) while the
@@ -15,6 +10,9 @@ const clamp = (n: unknown, lo: number, hi: number) => {
  * stored; the hub broadcasts it to live viewers and forgets it.
  */
 export async function POST(request: Request) {
+  if (!desktopRequest(request.headers)) {
+    return NextResponse.json({ success: false, error: DEVICE_MESSAGE }, { status: 403 });
+  }
   try {
     const body = await request.json();
     const { participantId, sessionId } = body;
@@ -31,18 +29,10 @@ export async function POST(request: Request) {
     }
 
     const participant = await EventService.getParticipant(participantId);
-    if (!participant || participant.session_id !== sessionId) {
+    if (!participant || participant.disqualified || participant.session_id !== sessionId ||
+        !EventService.reportFinalProgress(body, event)) {
       return NextResponse.json({ success: false, error: 'Unknown participant session.' }, { status: 403 });
     }
-
-    setProgress({
-      participant_id: participantId,
-      wpm: Math.round(clamp(body.wpm, 0, 400)),
-      accuracy: Math.round(clamp(body.accuracy, 0, 100) * 100) / 100,
-      progress: Math.round(clamp(body.progress, 0, 100)),
-      state: body.state === 'DONE' ? 'DONE' : 'TYPING',
-      updated_at: new Date().toISOString(),
-    });
 
     return NextResponse.json({ success: true });
   } catch (error: any) {

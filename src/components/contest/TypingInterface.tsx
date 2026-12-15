@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { ChampionshipEvent, Participant, TypingAttempt, RoundKind, AttemptTimelinePoint } from '@/types';
+import ManualTypingField from '@/components/ManualTypingField';
+import type { Edit, AttemptProgress, AttemptSubmission } from '@/lib/attempt-integrity';
+import { ChampionshipEvent, Participant, TypingAttempt, RoundKind } from '@/types';
 import {
   computeAttemptMetrics,
   diffKeystrokes,
@@ -28,7 +30,7 @@ export default function TypingInterface({
   onAttemptSubmitted,
   round = 'QUALIFIER',
 }: TypingInterfaceProps) {
-  const [gameState, setGameState] = useState<'READY' | 'TYPING' | 'SUBMITTING' | 'RESULT'>('READY');
+  const [gameState, setGameState] = useState<'READY' | 'STARTING' | 'TYPING' | 'SUBMITTING' | 'RESULT'>('READY');
   const [input, setInput] = useState<string>('');
   const [keystrokeStats, setKeystrokeStats] = useState<KeystrokeStats>(EMPTY_KEYSTROKE_STATS);
   const [timeRemaining, setTimeRemaining] = useState<number>(event.test_duration || 60);
@@ -50,23 +52,8 @@ export default function TypingInterface({
   const keystrokeStatsRef = useRef<KeystrokeStats>(EMPTY_KEYSTROKE_STATS);
   const isSubmittingRef = useRef<boolean>(false);
   const tabSwitchesRef = useRef<number>(0);
-  // Per-second performance timeline (net WPM, raw burst, mistypes) for the result graph
-  const timelineRef = useRef<AttemptTimelinePoint[]>([]);
-  const lastTickRef = useRef<{ chars: number; mistypes: number }>({ chars: 0, mistypes: 0 });
-
-  const recordTimelinePoint = (t: number) => {
-    const typed = latestInputRef.current;
-    const stats = keystrokeStatsRef.current;
-    const elapsed = Math.max(1, (Date.now() - startTimeRef.current) / 1000);
-    const m = computeAttemptMetrics({ passage, typedText: typed, elapsedSeconds: elapsed, ...stats });
-    const charsNow = stats.totalKeystrokes;
-    const burstChars = Math.max(0, charsNow - lastTickRef.current.chars);
-    const errors = Math.max(0, stats.incorrectKeystrokes - lastTickRef.current.mistypes);
-    lastTickRef.current = { chars: charsNow, mistypes: stats.incorrectKeystrokes };
-    const last = timelineRef.current[timelineRef.current.length - 1];
-    if (last && last.t >= t) return;
-    timelineRef.current.push({ t, wpm: m.wpmDisplay, raw: Math.round(burstChars * 12), errors });
-  };
+  const attemptId = useRef('');
+  const edits = useRef<Edit[]>([]);
 
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const textDisplayRef = useRef<HTMLDivElement>(null);
@@ -77,7 +64,7 @@ export default function TypingInterface({
     (round === 'FINAL' ? event.final_passage || event.passage : event.passage) || 'Loading the official passage...';
 
   // Fetch participant's historical attempt count
-  const fetchUserAttempts = async () => {
+  const fetchUserAttempts = useCallback(async () => {
     try {
       const res = await fetch(`/api/participants?participantId=${participant.id}`);
       const data = await res.json();
@@ -89,11 +76,11 @@ export default function TypingInterface({
     } catch (e) {
       // silent fallback
     }
-  };
+  }, [participant.id, round]);
 
   useEffect(() => {
     fetchUserAttempts();
-  }, [participant.id]);
+  }, [fetchUserAttempts]);
 
   const isMaxAttemptsReached = Boolean(
     event.max_attempts && userAttemptsCount >= event.max_attempts
@@ -112,30 +99,15 @@ export default function TypingInterface({
     return Math.min(baseDuration, remainingEventSecs);
   };
 
-  // Grand Final only: stream in-progress stats so spectators can watch the race live.
-  const reportProgress = (
-    state: 'TYPING' | 'DONE',
-    typed: string,
-    stats: KeystrokeStats,
-    elapsedSeconds: number
-  ) => {
-    const m = computeAttemptMetrics({ passage, typedText: typed, elapsedSeconds, ...stats });
-    fetch('/api/attempts/progress', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      keepalive: true,
-      body: JSON.stringify({
-        participantId: participant.id,
-        sessionId: participant.session_id,
-        wpm: m.wpmDisplay,
-        accuracy: m.accuracy,
-        progress: Math.min(100, Math.round((typed.length / passage.length) * 100)),
-        state,
-      }),
-    }).catch(() => {
-      // best effort: never interrupt the typist
-    });
-  };
+  const progressPayload = useCallback((): AttemptProgress => ({
+    eventId: event.id,
+    leaderboardVersion: event.leaderboard_version,
+    attemptId: attemptId.current,
+    participantId: participant.id,
+    sessionId: participant.session_id,
+    round,
+    edits: edits.current,
+  }), [event.id, event.leaderboard_version, participant.id, participant.session_id, round]);
 
   // Finish Attempt & Submit to Server (Guaranteed single submission with latest state)
   const finishAttempt = useCallback(async () => {
@@ -150,36 +122,10 @@ export default function TypingInterface({
 
     setGameState('SUBMITTING');
 
-    const now = Date.now();
-    const completedServerTime = now + serverOffsetMs;
-    const startMs = startTimeRef.current || now;
-    const effectiveStarted = startMs + serverOffsetMs;
-    // Sub-second precision so an early finish is scored over the time it actually took.
-    const actualElapsedSecs = Math.max(1, Math.round((now - startMs) / 10) / 100);
-
-    const currentTyped = latestInputRef.current;
-    const stats = keystrokeStatsRef.current;
-    recordTimelinePoint(Math.max(1, Math.ceil(actualElapsedSecs)));
-    if (round === 'FINAL') {
-      reportProgress('DONE', currentTyped, stats, actualElapsedSecs);
-    }
-
-    // The server recomputes WPM / accuracy from typedText + these keystroke counters.
-    const payload = {
-      eventId: event.id,
-      participantId: participant.id,
-      sessionId: participant.session_id,
-      startedAt: new Date(effectiveStarted).toISOString(),
-      completedAt: new Date(completedServerTime).toISOString(),
-      elapsedSeconds: actualElapsedSecs,
+    const payload: AttemptSubmission = {
+      ...progressPayload(),
       tabSwitches: tabSwitchesRef.current,
-      round,
-      passageText: passage,
-      typedText: currentTyped,
-      totalKeystrokes: stats.totalKeystrokes,
-      incorrectKeystrokes: stats.incorrectKeystrokes,
-      corrections: stats.corrections,
-      timeline: timelineRef.current,
+      typedText: latestInputRef.current,
     };
 
     try {
@@ -210,16 +156,10 @@ export default function TypingInterface({
       if (onAttemptSubmitted) onAttemptSubmitted();
     } catch (err: any) {
       setErrorMessage(err.message || 'Submission error');
-      setGameState('RESULT');
+      setGameState('READY');
+      fetchUserAttempts();
     }
-  }, [
-    event.id,
-    participant.id,
-    participant.session_id,
-    passage,
-    serverOffsetMs,
-    onAttemptSubmitted,
-  ]);
+  }, [progressPayload, onAttemptSubmitted, fetchUserAttempts]);
 
   // Keep finishAttemptRef always pointing to current finishAttempt
   useEffect(() => {
@@ -227,16 +167,29 @@ export default function TypingInterface({
   }, [finishAttempt]);
 
   // Start Test Action
-  const handleStartTest = () => {
-    const effectiveSecs = calculateEffectiveTestDuration();
-    if (effectiveSecs <= 0) {
-      setErrorMessage('The event time has expired. No new attempts are permitted.');
+  const handleStartTest = async () => {
+    if (gameState !== 'READY' && gameState !== 'RESULT') return;
+    setGameState('STARTING');
+    setErrorMessage(null);
+    let durationMs: number;
+    try {
+      const res = await fetch('/api/attempts/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          eventId: event.id, leaderboardVersion: event.leaderboard_version, round,
+          participantId: participant.id, sessionId: participant.session_id,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'Cannot start test.');
+      attemptId.current = data.attemptId;
+      durationMs = data.durationMs;
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Cannot start test.');
+      setGameState('READY');
+      fetchUserAttempts();
       return;
-    }
-
-    if (timerIntervalRef.current) {
-      clearInterval(timerIntervalRef.current);
-      timerIntervalRef.current = null;
     }
 
     isSubmittingRef.current = false;
@@ -244,26 +197,16 @@ export default function TypingInterface({
     latestInputRef.current = '';
     keystrokeStatsRef.current = EMPTY_KEYSTROKE_STATS;
     setKeystrokeStats(EMPTY_KEYSTROKE_STATS);
-    timelineRef.current = [];
-    lastTickRef.current = { chars: 0, mistypes: 0 };
+    edits.current = [];
     setInput('');
-    setTimeRemaining(effectiveSecs);
-
-    const now = Date.now();
-    startTimeRef.current = now;
-    deadlineRef.current = now + effectiveSecs * 1000;
-
+    setTimeRemaining(Math.ceil(durationMs / 1000));
+    startTimeRef.current = performance.now();
+    deadlineRef.current = startTimeRef.current + durationMs;
     setGameState('TYPING');
     setPasteWarning(null);
-    setErrorMessage(null);
-
-    // Auto focus typing input
-    setTimeout(() => {
-      inputRef.current?.focus();
-    }, 50);
   };
 
-  // Continuous Real-Time Countdown Timer (Fixed deadline based on Date.now())
+  // Use monotonic time so changing the system clock cannot extend a test.
   // NOTE: This effect depends ONLY on gameState. It does NOT depend on 'input' state,
   // preventing the timer from pausing or resetting on keystrokes!
   useEffect(() => {
@@ -275,8 +218,9 @@ export default function TypingInterface({
       return;
     }
 
+    inputRef.current?.focus();
     const tick = () => {
-      const now = Date.now();
+      const now = performance.now();
       const remainingMs = deadlineRef.current - now;
       const remainingSecs = Math.max(0, Math.ceil(remainingMs / 1000));
 
@@ -294,7 +238,7 @@ export default function TypingInterface({
     // Immediate initial sync tick
     tick();
 
-    // 200ms interval guarantees visible sub-second second changes without any keystroke interference
+    // Check the deadline independently of keyboard events.
     timerIntervalRef.current = setInterval(tick, 200);
 
     return () => {
@@ -323,36 +267,20 @@ export default function TypingInterface({
     };
   }, [gameState]);
 
-  // Record one timeline point per second while typing (every round)
-  useEffect(() => {
-    if (gameState !== 'TYPING') return;
-    const interval = setInterval(() => {
-      const t = Math.round((Date.now() - startTimeRef.current) / 1000);
-      if (t >= 1) recordTimelinePoint(t);
-    }, 1000);
-    return () => clearInterval(interval);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gameState]);
-
   // Grand Final: push live progress once a second while typing
   useEffect(() => {
     if (round !== 'FINAL' || gameState !== 'TYPING') return;
     const tick = () => {
-      const elapsed = Math.max(1, (Date.now() - startTimeRef.current) / 1000);
-      reportProgress('TYPING', latestInputRef.current, keystrokeStatsRef.current, elapsed);
+      if (isSubmittingRef.current || !edits.current.length || performance.now() >= deadlineRef.current - 250) return;
+      fetch('/api/attempts/progress', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(progressPayload()),
+      }).catch(() => { /* Live updates are best effort. */ });
     };
-    tick();
     const interval = setInterval(tick, 1000);
     return () => clearInterval(interval);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [round, gameState]);
-
-  // Anti-Cheat: Paste Interception (Requirement 17)
-  const handlePaste = (e: React.ClipboardEvent) => {
-    e.preventDefault();
-    setPasteWarning('⚠️ Pasting is strictly disabled. Keystrokes must be typed manually.');
-    setTimeout(() => setPasteWarning(null), 4000);
-  };
+  }, [round, gameState, progressPayload]);
 
   // Anti-Cheat: Passage Copy Interception
   const handleCopyPassage = (e: React.ClipboardEvent) => {
@@ -361,13 +289,14 @@ export default function TypingInterface({
     setTimeout(() => setPasteWarning(null), 3000);
   };
 
-  // Handle Input Changes (Keeps latestInputRef in sync for safe asynchronous submissions)
-  const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    if (gameState !== 'TYPING') return;
-    const value = e.target.value;
-
-    // Do not allow typing beyond the passage length
-    if (value.length > passage.length) return;
+  const handleEdit = (value: string) => {
+    if (gameState !== 'TYPING' || isSubmittingRef.current || value.length > passage.length) return;
+    const now = performance.now();
+    if (now >= deadlineRef.current) return finishAttemptRef.current();
+    const action = value.length < latestInputRef.current.length ? 'backspace'
+      : value[value.length - 1] === passage[value.length - 1] ? 'correct' : 'wrong';
+    edits.current.push([Math.floor(now - startTimeRef.current), action]);
+    setPasteWarning(null);
 
     // Keystroke accounting: every new character is a keystroke, every character that
     // differs from the passage is a mistype, every removed character is a correction.
@@ -379,11 +308,12 @@ export default function TypingInterface({
     latestInputRef.current = value;
     setInput(value);
 
-    // Auto-scroll passage view to keep active word visible
+    // Scroll only the passage, and only when the cursor leaves its visible area.
     if (textDisplayRef.current) {
-      const activeChar = textDisplayRef.current.querySelector('.active-char');
-      if (activeChar) {
-        activeChar.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const panel = textDisplayRef.current;
+      const cursor = panel.querySelector<HTMLElement>('.active-char');
+      if (cursor && (cursor.offsetTop < panel.scrollTop || cursor.offsetTop + cursor.offsetHeight > panel.scrollTop + panel.clientHeight)) {
+        panel.scrollTop = cursor.offsetTop - panel.clientHeight / 2;
       }
     }
 
@@ -395,7 +325,7 @@ export default function TypingInterface({
 
   // Live Stats calculations (same formula the server applies on submit)
   const effectiveElapsed = startTimeRef.current
-    ? Math.max(1, (Date.now() - startTimeRef.current) / 1000)
+    ? Math.max(1, (performance.now() - startTimeRef.current) / 1000)
     : Math.max(1, (event.test_duration || 60) - timeRemaining);
   const liveMetrics = computeAttemptMetrics({
     passage,
@@ -448,6 +378,7 @@ export default function TypingInterface({
           </div>
         )}
 
+        {errorMessage && <p role="alert" className="mb-4 text-sm text-red-700">{errorMessage}</p>}
         <button
           onClick={handleStartTest}
           disabled={maxSecs <= 0 || isMaxAttemptsReached}
@@ -488,12 +419,12 @@ export default function TypingInterface({
   }
 
   // Render Submitting / Processing State
-  if (gameState === 'SUBMITTING') {
+  if (gameState === 'STARTING' || gameState === 'SUBMITTING') {
     return (
       <div className="w-full max-w-xl mx-auto rounded-3xl p-12 glass-panel border border-slate-200 text-center animate-fade-in">
         <div className="w-12 h-12 rounded-full border-2 border-indigo-600 border-t-transparent animate-spin mx-auto mb-4" />
-        <h3 className="text-xl font-bold text-slate-900 mb-1">Scoring your attempt…</h3>
-        <p className="text-xs text-slate-500">Verifying typing accuracy and server timestamps</p>
+        <h3 className="text-xl font-bold text-slate-900 mb-1">{gameState === 'STARTING' ? 'Starting your test…' : 'Scoring your attempt…'}</h3>
+        <p className="text-xs text-slate-500">Checking the contest session</p>
       </div>
     );
   }
@@ -560,7 +491,7 @@ export default function TypingInterface({
 
       {/* Paste / Anti-Cheat Warning Banner */}
       {pasteWarning && (
-        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center space-x-2 animate-fade-in shadow-lg">
+        <div role="alert" className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center space-x-2 animate-fade-in shadow-lg">
           <ShieldAlert className="w-4 h-4 shrink-0 text-red-600" />
           <span className="font-medium">{pasteWarning}</span>
         </div>
@@ -594,17 +525,14 @@ export default function TypingInterface({
         })}
       </div>
 
-      {/* Hidden Transparent Input for Typing Handling & Paste Blocking */}
+      {/* The typing field only accepts keyboard edits. */}
       <div className="relative">
-        <textarea
+        <ManualTypingField
           ref={inputRef}
+          aria-label="Type the contest passage"
           value={input}
-          onChange={handleInputChange}
-          onPaste={handlePaste}
-          autoComplete="off"
-          autoCorrect="off"
-          autoCapitalize="off"
-          spellCheck="false"
+          onEdit={handleEdit}
+          onBlocked={() => setPasteWarning('Use your keyboard to type one character at a time. Pasting and dropping text are blocked.')}
           placeholder="Start typing the passage here..."
           rows={2}
           className="w-full px-5 py-3.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 font-mono text-base placeholder-slate-400 focus:outline-none focus:border-indigo-600 transition-colors resize-none shadow-inner"

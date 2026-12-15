@@ -108,6 +108,7 @@ export default function GrandFinalPage() {
         <div className="mb-8">
           {arenaOpen ? (
             <TypingInterface
+              key={event?.leaderboard_version}
               event={event}
               participant={participant}
               serverOffsetMs={serverOffsetMs}

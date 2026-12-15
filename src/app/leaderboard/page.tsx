@@ -45,6 +45,8 @@ export default function LeaderboardPage() {
     }
   }, []);
 
+  useEffect(() => setSelected(null), [event?.leaderboard_version]);
+
   const finalStarted = Boolean(event && event.final_status !== 'NOT_STARTED');
   const activeTab: Tab = tab ?? (finalStarted ? 'final' : 'qualifier');
 

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import './globals.css';
 import Navbar from '@/components/layout/Navbar';
+import DeviceGate from '@/components/layout/DeviceGate';
 import Footer from '@/components/layout/Footer';
 import { themeScript } from '@/components/layout/theme';
 
@@ -31,9 +32,11 @@ export default function RootLayout({
         <meta name="theme-color" content="#4338ca" />
       </head>
       <body className="min-h-screen flex flex-col bg-brand-bg text-slate-900 font-sans">
-        <Navbar />
-        <main className="flex-1 flex flex-col">{children}</main>
-        <Footer />
+        <DeviceGate>
+          <Navbar />
+          <main className="flex-1 flex flex-col">{children}</main>
+          <Footer />
+        </DeviceGate>
       </body>
     </html>
   );

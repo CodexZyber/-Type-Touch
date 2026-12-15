@@ -15,15 +15,17 @@ export default function AttemptHistoryModal({
   onClose,
 }: AttemptHistoryModalProps) {
   const [attempts, setAttempts] = useState<TypingAttempt[]>([]);
+  const [version, setVersion] = useState(0);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (!participant) return;
     const fetchAttempts = async () => {
       try {
-        const res = await fetch(`/api/participants?participantId=${participant.id}`);
+        const res = await fetch(`/api/participants?participantId=${participant.id}&history=all`);
         const data = await res.json();
         if (data.success && data.attempts) {
+          setVersion(data.leaderboardVersion);
           setAttempts(data.attempts);
         }
       } catch (err) {
@@ -39,7 +41,7 @@ export default function AttemptHistoryModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-fade-in">
-      <div className="w-full max-w-2xl rounded-3xl p-6 glass-panel-glow border border-slate-200 shadow-card relative max-h-[85vh] flex flex-col">
+      <div className="w-full max-w-3xl rounded-3xl p-6 glass-panel-glow border border-slate-200 shadow-card relative max-h-[85vh] flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-slate-200 shrink-0">
           <div>
@@ -68,7 +70,7 @@ export default function AttemptHistoryModal({
               No attempts recorded yet for this participant.
             </div>
           ) : (
-            <div className="rounded-xl border border-slate-200 overflow-hidden">
+            <div className="rounded-xl border border-slate-200 overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs font-mono">
                 <thead>
                   <tr className="bg-slate-50 text-[10px] uppercase text-slate-500 border-b border-slate-200">
@@ -78,6 +80,7 @@ export default function AttemptHistoryModal({
                     <th className="py-2.5 px-3 text-right">Accuracy</th>
                     <th className="py-2.5 px-3 text-right">Correct</th>
                     <th className="py-2.5 px-3 text-right" title="Mistypes / uncorrected">Errors</th>
+                    <th className="py-2.5 px-3 text-center">Tab switches</th>
                     <th className="py-2.5 px-3 text-center">Qualified</th>
                   </tr>
                 </thead>
@@ -89,6 +92,9 @@ export default function AttemptHistoryModal({
                     >
                       <td className="py-2.5 px-3 text-slate-600 font-bold">
                         #{attempts.length - idx}
+                        {att.leaderboard_version < version && (
+                          <span className="block text-[10px] font-normal text-slate-500">Archived</span>
+                        )}
                       </td>
                       <td className="py-2.5 px-3 text-slate-500">
                         {formatDateTime(att.completed_at || att.created_at)}
@@ -110,6 +116,7 @@ export default function AttemptHistoryModal({
                         {att.incorrect_keystrokes ?? att.incorrect_characters}
                         <span className="text-slate-500"> / {att.incorrect_characters}</span>
                       </td>
+                      <td className="py-2.5 px-3 text-center">{att.tab_switches}</td>
                       <td className="py-2.5 px-3 text-center">
                         {att.qualified ? (
                           <span className="inline-flex items-center text-emerald-600 text-[11px] font-semibold">

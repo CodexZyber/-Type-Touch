@@ -37,6 +37,8 @@ export async function PATCH(request: Request) {
       updatedEvent = await EventService.pauseEvent();
     } else if (action === 'end') {
       updatedEvent = await EventService.endEvent();
+    } else if (action === 'reset_leaderboard') {
+      updatedEvent = await EventService.resetLeaderboard(body.eventId, body.leaderboardVersion);
     } else if (action === 'reset') {
       updatedEvent = await EventService.resetEvent(updates?.clearAttempts ?? true);
     } else if (action === 'start_final') {

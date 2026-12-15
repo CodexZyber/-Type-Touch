@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "next lint",
     "test:practice": "tsc scripts/practice.check.ts --target es2020 --module commonjs --skipLibCheck --outDir build/checks && node build/checks/scripts/practice.check.js",
+    "test:integrity": "tsc scripts/integrity.check.ts --target es2020 --module commonjs --skipLibCheck --outDir build/checks && node build/checks/scripts/integrity.check.js",
     "admin:setup": "node scripts/admin-setup.mjs",
     "students:add": "node scripts/students-add.mjs"
   },

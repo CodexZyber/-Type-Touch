@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS events (
     subtitle TEXT DEFAULT 'Type fast. Type clean. Climb the leaderboard.',
     organization_name TEXT DEFAULT 'TENSOR',
     status TEXT NOT NULL CHECK (status IN ('NOT_STARTED', 'LIVE', 'ENDED')) DEFAULT 'NOT_STARTED',
+    leaderboard_version INTEGER NOT NULL DEFAULT 0,
     start_time TIMESTAMPTZ,
     end_time TIMESTAMPTZ,
     test_duration INTEGER NOT NULL DEFAULT 60, -- in seconds
@@ -80,6 +81,7 @@ CREATE TABLE IF NOT EXISTS attempts (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     event_id UUID NOT NULL REFERENCES events(id) ON DELETE CASCADE,
     participant_id UUID NOT NULL REFERENCES participants(id) ON DELETE CASCADE,
+    leaderboard_version INTEGER NOT NULL DEFAULT 0,
     started_at TIMESTAMPTZ NOT NULL,
     completed_at TIMESTAMPTZ NOT NULL,
     tab_switches INTEGER NOT NULL DEFAULT 0,
@@ -162,7 +164,8 @@ AS $$
             a.consistency AS best_consistency,
             a.completed_at AS best_attempt_time,
             (SELECT COUNT(*) FROM attempts c
-              WHERE c.participant_id = p.id AND c.event_id = p_event_id AND c.round = p_round) AS attempts_count,
+              WHERE c.participant_id = p.id AND c.event_id = p_event_id AND c.round = p_round
+                AND c.leaderboard_version = e.leaderboard_version) AS attempts_count,
             ROW_NUMBER() OVER (
                 PARTITION BY p.id
                 ORDER BY a.wpm DESC, a.accuracy DESC, a.completed_at ASC
@@ -173,6 +176,7 @@ AS $$
         WHERE p.event_id = p_event_id
           AND p.disqualified = FALSE
           AND a.round = p_round
+          AND a.leaderboard_version = e.leaderboard_version
           AND (p_round <> 'FINAL' OR e.finalist_ids ? p.id::text)
           -- Only attempts made during the round's official window
           AND CASE WHEN p_round = 'FINAL'
