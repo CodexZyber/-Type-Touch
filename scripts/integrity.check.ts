@@ -1,5 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { desktopInput, desktopRequest } from '../src/lib/device';
+import { generatePassage } from '../src/lib/passages';
+import { publicEvent } from '../src/lib/public-event';
 import {
   liveMetrics, sameAttempt, verifyEdits, type AttemptStart, type AttemptSubmission, type Edit,
 } from '../src/lib/attempt-integrity';
@@ -20,6 +22,19 @@ assert.equal(desktop(win, { 'sec-ch-ua-platform': '"Android"' }), false);
 assert.equal(desktopInput(mac, 'MacIntel', 5, true), false); // iPad with trackpad
 assert.equal(desktopInput(win, 'Win32', 10, false), false);
 assert.equal(desktopInput(win, 'Win32', 10, true), true); // touchscreen laptop
+
+const customSource = 'A short example chosen by the contest host.';
+const issuedPassages = Array.from({ length: 600 }, (_, index) => {
+  const reference = String(10000 + index);
+  const issued = generatePassage(reference, index % 3 === 0 ? customSource : null);
+  assert.match(issued, new RegExp(` opened project ${reference} to `));
+  assert.match(issued, /^[\x20-\x7e]+$/);
+  if (index % 3 === 0) assert.ok(issued.endsWith(customSource));
+  return issued;
+});
+assert.equal(new Set(issuedPassages).size, issuedPassages.length);
+const publicSnapshot = publicEvent({ id: 'event', passage: 'private qualifier', final_passage: 'private final' } as ChampionshipEvent);
+assert.deepEqual(publicSnapshot, { id: 'event' });
 
 const start: AttemptStart = {
   attemptId: 'a', participantId: 'p', sessionId: 's', eventId: 'e', round: 'QUALIFIER',

@@ -1,11 +1,11 @@
 'use client';
 
 import React from 'react';
-import { ChampionshipEvent, FinalStanding, LiveProgress } from '@/types';
+import type { PublicChampionshipEvent, FinalStanding, LiveProgress } from '@/types';
 import { Crown } from 'lucide-react';
 
 interface FinalStandingsProps {
-  event: ChampionshipEvent | null;
+  event: PublicChampionshipEvent | null;
   standings: FinalStanding[];
   /** Latest streamed progress, keyed by participant id (overrides what the snapshot carried). */
   progress?: Record<string, LiveProgress>;

@@ -5,6 +5,9 @@
 --   psql "$DATABASE_URL" -f db/init/001_schema.sql
 -- ============================================================================
 
+-- Shared across rounds, events, and leaderboard resets.
+CREATE SEQUENCE IF NOT EXISTS contest_passage_number AS bigint START WITH 10000 NO CYCLE;
+
 -- 1. EVENTS TABLE
 CREATE TABLE IF NOT EXISTS events (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -20,9 +23,9 @@ CREATE TABLE IF NOT EXISTS events (
     minimum_accuracy NUMERIC(5, 2) NOT NULL DEFAULT 85.0,
     max_attempts INTEGER, -- NULL means unlimited
     finalists_count INTEGER NOT NULL DEFAULT 2,
-    passage TEXT NOT NULL,                              -- qualifier-round passage
+    passage TEXT NOT NULL,                              -- custom qualifier material
     passage_mode TEXT NOT NULL CHECK (passage_mode IN ('random', 'custom')) DEFAULT 'random',
-    final_passage TEXT,                                 -- Grand Final passage (set when the final starts)
+    final_passage TEXT,                                 -- optional custom Grand Final material
     is_demo BOOLEAN NOT NULL DEFAULT FALSE,
     -- Grand Final round: runs after the qualifier round has ENDED
     final_status TEXT NOT NULL CHECK (final_status IN ('NOT_STARTED', 'LIVE', 'ENDED')) DEFAULT 'NOT_STARTED',

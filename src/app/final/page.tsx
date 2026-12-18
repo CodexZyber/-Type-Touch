@@ -68,7 +68,7 @@ export default function GrandFinalPage() {
                 ? `The qualifier round is over. The top ${finalistsCount} below are seeded for the final; the host starts it.`
                 : `The top ${finalistsCount} of the qualifier leaderboard advance. Current projection below.`
               : finalStatus === 'LIVE'
-                ? 'Finalists type the same passage. The board re-ranks live and shows each finalist as they type.'
+                ? 'Each attempt gets a fresh passage. The board re-ranks live and shows each finalist as they type.'
                 : 'Final standings, ranked by best final-round attempt.'}
           </p>
         </div>
@@ -123,7 +123,7 @@ export default function GrandFinalPage() {
               </div>
               <h2 className="text-xl font-bold text-slate-900 mb-1">You&apos;re in the final, {participant.name.split(' ')[0]}.</h2>
               <p className="text-sm text-slate-500 max-w-md mx-auto mb-6">
-                Same passage, {event.test_duration || 60} seconds. Your best final-round attempt counts. Everyone watching sees
+                A fresh passage each attempt. You have {event.test_duration || 60} seconds. Your best final-round attempt counts. Everyone watching sees
                 your progress as you type.
               </p>
               <button onClick={() => { void enterArenaFullscreen(); setArenaOpen(true); }} className="btn-primary px-8 py-3.5">

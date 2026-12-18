@@ -11,10 +11,11 @@
 // Finalists additionally stream their in-progress WPM while typing
 // (`setProgress`), which is ephemeral and never touches the database.
 
-import type { ChampionshipEvent, FinalStanding, LeaderboardEntry, LiveProgress } from '@/types';
+import type { PublicChampionshipEvent, FinalStanding, LeaderboardEntry, LiveProgress } from '@/types';
+import { publicEvent } from '@/lib/public-event';
 
 export interface LiveSnapshot {
-  event: ChampionshipEvent;
+  event: PublicChampionshipEvent;
   leaderboard: LeaderboardEntry[];
   finalStandings: FinalStanding[];
   progress: LiveProgress[];
@@ -115,7 +116,7 @@ export async function buildSnapshot(): Promise<LiveSnapshot> {
     EventService.getFinalStandings(event),
   ]);
   return {
-    event,
+    event: publicEvent(event),
     leaderboard,
     finalStandings,
     progress: getProgress(),

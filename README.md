@@ -138,7 +138,7 @@ The tab-separated roster contains the internal username, full name, student ID, 
    - Verify event duration (e.g., `60` minutes).
    - Verify typing test duration (e.g., `60` seconds).
    - Verify minimum accuracy threshold (`85.0%`).
-   - Customize or confirm the official passage.
+   - Choose generated passages or provide custom source text.
    - Click **Save Configuration**.
 3. When ready to commence, click **START EVENT**.
 4. The status turns to `● LIVE`, the countdown timer begins, and participants at `/contest` are unlocked to take attempts.
@@ -154,6 +154,7 @@ The tab-separated roster contains the internal username, full name, student ID, 
 - The site blocks recognizable phone and tablet browsers, including iPadOS using desktop mode. Browser signals cannot prove a device is a laptop or that input came from a physical keyboard. Use supervised or school-managed laptops for strict enforcement.
 - Contest and practice fields accept individual keyboard actions and Backspace. Paste, drag and drop, dictation, IME composition and text expansion are unsupported in those fields. Use a keyboard layout that can type the selected passage directly.
 - The qualifier and Grand Final use the same browser fullscreen and focus checks on Windows, Linux and macOS. No extra software is required. After a direct link or sign-in redirect, click **Start fullscreen test**. If fullscreen is denied before the test, no attempt is used. The playground and spectator views stay available without fullscreen.
+- A scored attempt receives its own paragraph once it starts. PostgreSQL assigns a unique reference across attempts, contests, and leaderboard resets. In custom mode, the generated opening is followed by the host's source text. Public feeds do not include the passage.
 - The server counts an attempt at start. Admin history and the all-attempts CSV show **Forfeited** when the browser reports an exit, and **Unfinished** while typing or if the connection drops. Only completed, qualifying scores can rank. Earlier scores remain intact. Browser focus signals can be spoofed. Restricting access to other applications requires managed devices with kiosk controls.
 - The server issues one active attempt per participant. Starting another test replaces the previous one. The server checks the session, round, leaderboard version, elapsed time, edit sequence and final text. It discards the individual edit timings after scoring. A server restart cancels unfinished tests. Students should reload any tabs open during an upgrade.
 - Run `npm run test:integrity` to check device filtering, timing, edit validation and leaderboard version changes.
@@ -164,7 +165,7 @@ Run it as one long-lived Node process with Postgres. Don't use a serverless host
 
 1. `npm ci && npm run build`
 2. Copy `.next/static` to `.next/standalone/.next/static` and `public/` to `.next/standalone/public`.
-3. On existing databases, apply pending migrations in order, through `db/migrations/010_attempt_outcome.sql`. The upgrade preserves previous scores.
+3. On existing databases, apply pending migrations in order, through `db/migrations/011_contest_passage_number.sql`. The upgrade preserves previous scores.
 4. Run `node .next/standalone/server.js` with the variables from section 2 set. The repo uses systemd and nginx configs from `deploy/`.
 
 ---

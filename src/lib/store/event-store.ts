@@ -8,7 +8,7 @@ import {
   FinalStanding,
 } from '@/types';
 import { computeAttemptMetrics, isQualifiedAttempt, sanitizeTimeline, calculateConsistency } from '@/lib/utils/typing';
-import { pickPassage } from '@/lib/passages';
+import { generatePassage } from '@/lib/passages';
 import { getPool, isUuid } from '@/lib/db/postgres';
 import { verifyPassword } from '@/lib/auth/admin-auth';
 import {
@@ -172,7 +172,7 @@ const JSON_COLUMNS = new Set<string>(['finalist_ids']);
 
 // One Node process, like the SSE hub. A restart invalidates unfinished tests.
 const startingAttempts: Set<string> = globalAny.__tensorStartingAttempts ??= new Set();
-const activeAttempts: Map<string, AttemptStart & { recordId: string }> = globalAny.__tensorActiveAttempts ??= new Map();
+const activeAttempts: Map<string, AttemptStart & { recordId: string; passage: string }> = globalAny.__tensorActiveAttempts ??= new Map();
 const leaderboardCache: Map<string, { expires: number; promise: Promise<LeaderboardEntry[]> }> =
   globalAny.__tensorLeaderboardCache ??= new Map();
 
@@ -200,9 +200,17 @@ function normalizeEvent(event: ChampionshipEvent): ChampionshipEvent {
   return event;
 }
 
-/** The passage a round is typed against. */
-function passageForRound(event: ChampionshipEvent, round: RoundKind): string {
-  return round === 'FINAL' ? event.final_passage || event.passage : event.passage;
+async function nextPassageReference(): Promise<string> {
+  const pool = getPool();
+  if (pool) {
+    const { rows } = await pool.query<{ reference: string }>(
+      "SELECT nextval('contest_passage_number')::text AS reference"
+    );
+    return rows[0].reference;
+  }
+  // Local previews have no durable store. Seed once and increment across rounds and resets.
+  globalAny.__tensorPassageNumber ??= crypto.randomInt(100_000_000, 1_000_000_000);
+  return String(++globalAny.__tensorPassageNumber);
 }
 
 // Every student and screen polls the public leaderboard, so concurrent polls share
@@ -454,18 +462,11 @@ export class EventService {
     const startTime = new Date();
     const endTime = new Date(startTime.getTime() + duration * 60 * 1000);
 
-    // Resuming after a pause keeps the passage; a fresh start rotates it so every
-    // contest types a different text (unless the host chose a custom passage).
-    const resuming = Boolean(active.start_time) && active.status === 'NOT_STARTED';
-    const passage =
-      active.passage_mode === 'random' && !resuming ? pickPassage([active.passage, active.final_passage]) : active.passage;
-
     return this.updateEvent({
       status: 'LIVE',
       start_time: startTime.toISOString(),
       end_time: endTime.toISOString(),
       event_duration: duration,
-      passage,
     });
   }
 
@@ -569,18 +570,11 @@ export class EventService {
     const end = new Date(start.getTime() + duration * 60 * 1000);
     clearProgress();
 
-    // Finalists type a passage nobody has seen in the qualifier round
-    const finalPassage =
-      active.passage_mode === 'custom' && active.final_passage?.trim()
-        ? active.final_passage.trim()
-        : pickPassage([active.passage, active.final_passage]);
-
     return this.updateEvent({
       final_status: 'LIVE',
       final_start_time: start.toISOString(),
       final_end_time: end.toISOString(),
       final_duration: duration,
-      final_passage: finalPassage,
       finalist_ids: finalists.map((f) => f.participant_id),
     });
   }
@@ -923,6 +917,11 @@ export class EventService {
 
   private static async reserveAttempt(input: AttemptIdentity) {
     const { event, start, end, endMs, userAttempts } = await this.attemptContext(input);
+    const { eventId, participantId, sessionId, round, leaderboardVersion } = input;
+    const custom = event.passage_mode === 'custom'
+      ? (round === 'FINAL' ? event.final_passage : event.passage)
+      : null;
+    const passage = generatePassage(await nextPassageReference(), custom);
     const startedMs = Date.now();
     const durationMs = Math.min(event.test_duration * 1000, endMs - startedMs);
     if (durationMs < 1000) throw new Error('There is no time left for another attempt.');
@@ -930,7 +929,6 @@ export class EventService {
       if (entry.startedMs + entry.durationMs + SUBMISSION_GRACE_MS < startedMs) activeAttempts.delete(id);
     }
     const attemptId = crypto.randomUUID();
-    const { eventId, participantId, sessionId, round, leaderboardVersion } = input;
     // Persist a non-ranking slot before returning a ticket. A closed browser,
     // dropped forfeit request or server restart cannot refund it or earn a score.
     const stamp = new Date(startedMs).toISOString();
@@ -946,9 +944,9 @@ export class EventService {
     rankingsChanged();
     activeAttempts.set(participantId, {
       eventId, participantId, sessionId, round, leaderboardVersion, attemptId,
-      recordId: reservation.id, roundStart: start, roundEnd: end, startedMs, durationMs,
+      recordId: reservation.id, roundStart: start, roundEnd: end, startedMs, durationMs, passage,
     });
-    return { attemptId, durationMs, attemptsUsed: userAttempts.length + 1 };
+    return { attemptId, durationMs, attemptsUsed: userAttempts.length + 1, passage };
   }
 
   static async forfeitAttempt(input: AttemptTicket & { tabSwitches?: number }): Promise<boolean> {
@@ -980,7 +978,7 @@ export class EventService {
     if (!start || start.round !== 'FINAL' || !sameAttempt(start, input, event)) return false;
     const now = Date.now();
     if (now > start.startedMs + start.durationMs) return false;
-    const metrics = liveMetrics(start, input.edits, passageForRound(event, 'FINAL').length, now);
+    const metrics = liveMetrics(start, input.edits, start.passage.length, now);
     setProgress({
       participant_id: input.participantId, ...metrics,
       state: 'TYPING', updated_at: new Date(now).toISOString(),
@@ -1003,10 +1001,10 @@ export class EventService {
     // Claim the reservation before awaiting the score update.
     activeAttempts.delete(input.participantId);
     if (start.round === 'FINAL') clearProgress(input.participantId);
-    const verified = verifyEdits(start, input, passageForRound(event, input.round), now);
+    const verified = verifyEdits(start, input, start.passage, now);
     return this.saveScore(event, userAttempts, {
       ...verified, participantId: input.participantId, round: input.round, typedText: input.typedText,
-      tabSwitches: 0,
+      tabSwitches: 0, passage: start.passage,
     }, start.recordId);
   }
 
@@ -1045,12 +1043,11 @@ export class EventService {
   private static async saveScore(
     event: ChampionshipEvent, userAttempts: TypingAttempt[],
     payload: ReturnType<typeof verifyEdits> & {
-      participantId: string; round: RoundKind; typedText: string; tabSwitches: number;
+      participantId: string; round: RoundKind; typedText: string; tabSwitches: number; passage: string;
     },
     reservedId?: string
   ) {
-    const { round, typedText, elapsedSeconds: effectiveElapsedSecs } = payload;
-    const passage = passageForRound(event, round);
+    const { round, passage, typedText, elapsedSeconds: effectiveElapsedSecs } = payload;
     const configuredDuration = event.test_duration;
     const metrics = computeAttemptMetrics({
       passage,
@@ -1459,7 +1456,7 @@ export class EventService {
         leaderboardVersion: event.leaderboard_version, round: 'QUALIFIER',
       });
       await this.saveScore(event, userAttempts, {
-        participantId: p.id, round: 'QUALIFIER', tabSwitches: 0, timeline: [],
+        participantId: p.id, round: 'QUALIFIER', tabSwitches: 0, timeline: [], passage: event.passage,
         startedAt: new Date(Date.now() - duration * 1000).toISOString(),
         completedAt: new Date().toISOString(),
         elapsedSeconds: duration,

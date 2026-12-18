@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { EventService } from '@/lib/store/event-store';
+import { publicEvent } from '@/lib/public-event';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +20,7 @@ export async function GET(request: Request) {
       return NextResponse.json({
         success: true,
         finalStandings,
-        event,
+        event: publicEvent(event),
         serverTime: new Date().toISOString(),
       });
     }

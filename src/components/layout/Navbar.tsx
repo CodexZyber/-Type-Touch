@@ -4,7 +4,7 @@ import { enterArenaFullscreen, leaveArenaFullscreen } from '@/lib/arena-fullscre
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ChampionshipEvent, Participant } from '@/types';
+import type { PublicChampionshipEvent, Participant } from '@/types';
 import { getEventTimerInfo } from '@/lib/utils/timer';
 import { PARTICIPANT_STORAGE_KEY, PARTICIPANT_CHANGED_EVENT, logoutParticipant } from '@/lib/utils/participant-session';
 import { Keyboard, Trophy, UserRound, Crown, LogOut, Gamepad2 } from 'lucide-react';
@@ -12,7 +12,7 @@ import ThemeToggle from './ThemeToggle';
 
 export default function Navbar() {
   const pathname = usePathname();
-  const [event, setEvent] = useState<ChampionshipEvent | null>(null);
+  const [event, setEvent] = useState<PublicChampionshipEvent | null>(null);
   const [participant, setParticipant] = useState<Participant | null>(null);
   const [timerText, setTimerText] = useState<string>('');
   const [serverOffsetMs, setServerOffsetMs] = useState<number>(0);

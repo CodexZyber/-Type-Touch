@@ -4,7 +4,7 @@ import { enterArenaFullscreen } from '@/lib/arena-fullscreen';
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ChampionshipEvent, Participant } from '@/types';
+import type { PublicChampionshipEvent, Participant } from '@/types';
 import { getEventTimerInfo } from '@/lib/utils/timer';
 import { loadVerifiedParticipant } from '@/lib/utils/participant-session';
 import RegisterModal from '@/components/contest/RegisterModal';
@@ -12,7 +12,7 @@ import { ArrowRight, Trophy, Timer, Target, Repeat, Gamepad2 } from 'lucide-reac
 
 export default function LandingPage() {
   const router = useRouter();
-  const [event, setEvent] = useState<ChampionshipEvent | null>(null);
+  const [event, setEvent] = useState<PublicChampionshipEvent | null>(null);
   const [participant, setParticipant] = useState<Participant | null>(null);
   const [isRegisterOpen, setIsRegisterOpen] = useState(false);
   const [timerDisplay, setTimerDisplay] = useState<string>('');

@@ -5,7 +5,7 @@ import ArenaScreen from './ArenaScreen';
 import { arenaFocused, enterArenaFullscreen, leaveArenaFullscreen, watchArena } from '@/lib/arena-fullscreen';
 import ManualTypingField from '@/components/ManualTypingField';
 import type { Edit, AttemptProgress, AttemptSubmission, AttemptTicket } from '@/lib/attempt-integrity';
-import { ChampionshipEvent, Participant, TypingAttempt, RoundKind } from '@/types';
+import type { PublicChampionshipEvent, Participant, TypingAttempt, RoundKind } from '@/types';
 import {
   computeAttemptMetrics,
   diffKeystrokes,
@@ -29,7 +29,7 @@ function sendForfeit(ticket: AttemptTicket) {
 }
 
 interface TypingInterfaceProps {
-  event: ChampionshipEvent;
+  event: PublicChampionshipEvent;
   participant: Participant;
   serverOffsetMs: number;
   onAttemptSubmitted?: () => void;
@@ -46,6 +46,7 @@ export default function TypingInterface({
 }: TypingInterfaceProps) {
   const [gameState, setGameState] = useState<'READY' | 'STARTING' | 'TYPING' | 'SUBMITTING' | 'RESULT'>('READY');
   const [input, setInput] = useState<string>('');
+  const [passage, setPassage] = useState('');
   const [keystrokeStats, setKeystrokeStats] = useState<KeystrokeStats>(EMPTY_KEYSTROKE_STATS);
   const [timeRemaining, setTimeRemaining] = useState<number>(event.test_duration || 60);
   const [attemptResult, setAttemptResult] = useState<{
@@ -71,10 +72,6 @@ export default function TypingInterface({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const textDisplayRef = useRef<HTMLDivElement>(null);
   const finishAttemptRef = useRef<() => void>(() => {});
-
-  // Each round has its own passage; the final's is set when the host starts it
-  const passage =
-    (round === 'FINAL' ? event.final_passage || event.passage : event.passage) || 'Loading the official passage...';
 
   // Fetch participant's historical attempt count
   const fetchUserAttempts = useCallback(async () => {
@@ -222,6 +219,10 @@ export default function TypingInterface({
         return;
       }
       if (!arenaFocused()) return forfeit();
+      if (typeof data.passage !== 'string' || !data.passage.length) {
+        throw new Error('The passage could not be loaded. Refresh and try again.');
+      }
+      setPassage(data.passage);
       durationMs = data.durationMs;
       setUserAttemptsCount(data.attemptsUsed);
     } catch (err: any) {
@@ -374,7 +375,8 @@ export default function TypingInterface({
         {round === 'FINAL' && <span className="ts-eyebrow block mb-2">Grand Final round</span>}
         <h2 className="text-3xl font-extrabold text-slate-900 mb-2 tracking-tight">Ready?</h2>
         <p className="text-sm text-slate-500 max-w-md mx-auto mb-4">
-          The test lasts exactly <strong className="text-slate-900">{event.test_duration || 60} seconds</strong>. {round === 'FINAL' ? 'Every finalist types the same passage; spectators watch your progress live.' : 'All students receive the identical passage.'} Minimum <strong className="text-indigo-700">{event.minimum_accuracy || 85}% accuracy</strong> required to qualify.
+          The test lasts <strong className="text-slate-900">{event.test_duration || 60} seconds</strong>.
+          {' '}You get a fresh passage each time. Minimum <strong className="text-indigo-700">{event.minimum_accuracy || 85}% accuracy</strong> required to qualify.
         </p>
         <p className="text-xs text-slate-500 max-w-md mx-auto mb-4">
           WPM counts correct characters only (5 characters = 1 word). Accuracy is measured per keystroke:

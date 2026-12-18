@@ -13,7 +13,6 @@ import AttemptHistoryModal from '@/components/admin/AttemptHistoryModal';
 import DisqualifyModal from '@/components/admin/DisqualifyModal';
 import HostsPanel from '@/components/admin/HostsPanel';
 import FinalStandings from '@/components/final/FinalStandings';
-import { pickPassage } from '@/lib/passages';
 import { PassageMode } from '@/types';
 import { 
   Play, 
@@ -852,7 +851,7 @@ export default function AdminDashboardPage() {
                           passageMode === m ? 'bg-white text-indigo-700 shadow-card' : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
-                        {m === 'random' ? 'Fresh passage every round' : 'Custom passage'}
+                        {m === 'random' ? 'Generated text' : 'Custom source text'}
                       </button>
                     ))}
                   </div>
@@ -860,34 +859,19 @@ export default function AdminDashboardPage() {
 
                 {passageMode === 'random' ? (
                   <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5">
-                    <p className="text-[11px] text-slate-500 mb-2">
-                      Each start picks a different passage from the built-in library, and the Grand Final gets another one the
-                      finalists have not seen. The passage currently loaded is shown below.
+                    <p className="text-[11px] text-slate-500">
+                      The server generates a unique passage when each attempt starts, including retries and Grand Final attempts.
                     </p>
-                    <p className="text-xs font-mono leading-relaxed text-slate-700 max-h-28 overflow-y-auto">{passageText}</p>
-                    <div className="flex items-center justify-between mt-2">
-                      <span className="text-[10px] text-slate-500 font-mono">
-                        {passageText.length} characters • ~{passageText.trim().split(/\s+/).filter(Boolean).length} words
-                      </span>
-                      <button
-                        type="button"
-                        disabled={stats?.event.status === 'LIVE' || stats?.event.final_status === 'LIVE'}
-                        onClick={() => {
-                          setPassageText(pickPassage([passageText]));
-                          setIsDirty(true);
-                        }}
-                        className="text-[11px] font-semibold text-indigo-700 hover:text-indigo-900 disabled:opacity-50"
-                      >
-                        Shuffle now ↻
-                      </button>
-                    </div>
                   </div>
                 ) : (
                   <>
+                    <p className="text-[11px] text-slate-500">
+                      Each attempt starts with a unique generated sentence followed by the source text below.
+                    </p>
                     <div>
                       <div className="flex items-center justify-between mb-1">
                         <label className="text-[11px] font-mono text-slate-500">
-                          Qualifier passage <span className="text-indigo-700">*</span>
+                          Qualifier source text <span className="text-indigo-700">*</span>
                         </label>
                         <span className="text-[10px] text-slate-500 font-mono">
                           {passageText.length} characters • ~{passageText.trim().split(/\s+/).filter(Boolean).length} words
@@ -904,9 +888,9 @@ export default function AdminDashboardPage() {
                     </div>
                     <div>
                       <div className="flex items-center justify-between mb-1">
-                        <label className="text-[11px] font-mono text-slate-500">Grand Final passage (optional)</label>
+                        <label className="text-[11px] font-mono text-slate-500">Grand Final source text (optional)</label>
                         <span className="text-[10px] text-slate-500 font-mono">
-                          {finalPassageText.trim() ? `${finalPassageText.length} characters` : 'blank = random, different from the qualifier'}
+                          {finalPassageText.trim() ? `${finalPassageText.length} characters` : 'Leave blank for generated text'}
                         </span>
                       </div>
                       <textarea
@@ -914,7 +898,7 @@ export default function AdminDashboardPage() {
                         disabled={stats?.event.status === 'LIVE' || stats?.event.final_status === 'LIVE'}
                         value={finalPassageText}
                         onChange={(e) => setFinalPassageText(e.target.value)}
-                        placeholder="Leave blank to pick a fresh library passage when the final starts"
+                        placeholder="Optional source text for Grand Final attempts"
                         className="w-full p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 font-mono text-xs leading-relaxed placeholder-slate-400 focus:outline-none focus:border-indigo-600 resize-none disabled:opacity-50"
                       />
                     </div>
@@ -988,8 +972,8 @@ export default function AdminDashboardPage() {
 
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
                 <span className="text-[10px] text-slate-500 uppercase block mb-1">Passage</span>
-                <span className="text-sm font-bold text-slate-900 truncate block" title={stats?.event.passage}>
-                  {stats?.event.passage.length ?? 0} chars
+                <span className="text-sm font-bold text-slate-900 truncate block">
+                  {stats?.event.passage_mode === 'custom' ? 'Custom source' : 'Generated'}
                 </span>
               </div>
 

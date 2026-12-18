@@ -1,10 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ChampionshipEvent, FinalStanding, LeaderboardEntry, LiveProgress } from '@/types';
+import type { PublicChampionshipEvent, FinalStanding, LeaderboardEntry, LiveProgress } from '@/types';
 
 export interface LiveFeedState {
-  event: ChampionshipEvent | null;
+  event: PublicChampionshipEvent | null;
   leaderboard: LeaderboardEntry[];
   finalStandings: FinalStanding[];
   progress: Record<string, LiveProgress>;

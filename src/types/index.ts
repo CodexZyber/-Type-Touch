@@ -26,9 +26,9 @@ export interface ChampionshipEvent {
   minimum_accuracy: number; // e.g. 85.0
   max_attempts: number | null; // null for unlimited
   finalists_count: number; // default 2
-  passage: string; // qualifier-round passage
-  passage_mode: PassageMode; // 'random': fresh library passage each round; 'custom': host-provided text
-  final_passage: string | null; // Grand Final passage (set when the final starts)
+  passage: string; // optional host-provided material for qualifier attempts
+  passage_mode: PassageMode;
+  final_passage: string | null; // optional host-provided material for Grand Final attempts
   is_demo: boolean;
   // Grand Final round (runs after the qualifier round has ENDED)
   final_status: EventStatus;
@@ -39,6 +39,8 @@ export interface ChampionshipEvent {
   created_at: string;
   updated_at: string;
 }
+
+export type PublicChampionshipEvent = Omit<ChampionshipEvent, 'passage' | 'final_passage'>;
 
 export interface Participant {
   id: string;
