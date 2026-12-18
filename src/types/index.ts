@@ -61,6 +61,7 @@ export interface TypingAttempt {
   participant_id: string;
   started_at: string;
   completed_at: string;
+  outcome: 'UNFINISHED' | 'FORFEITED' | 'SCORED';
   tab_switches: number;
   round: RoundKind;
   elapsed_seconds: number;

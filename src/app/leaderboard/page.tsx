@@ -1,5 +1,6 @@
 'use client';
 
+import { enterArenaFullscreen } from '@/lib/arena-fullscreen';
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { Participant, LeaderboardEntry } from '@/types';
@@ -348,7 +349,9 @@ export default function LeaderboardPage() {
             </div>
           </div>
           {event?.status === 'LIVE' && (
-            <Link href="/contest" className="btn-primary px-4 py-2 text-xs shrink-0">
+            <Link href="/contest" onClick={e => {
+              if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) void enterArenaFullscreen();
+            }} className="btn-primary px-4 py-2 text-xs shrink-0">
               <span>{currentUserEntry ? 'Improve' : 'Enter arena'}</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>

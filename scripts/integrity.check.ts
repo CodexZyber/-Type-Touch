@@ -8,7 +8,10 @@ import type { ChampionshipEvent } from '../src/types';
 const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15';
 const win = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130';
 const desktop = (agent: string, hints = {}) => desktopRequest(new Headers({ 'user-agent': agent, ...hints }));
-assert.ok(desktop(mac) && desktop(win) && desktop('Mozilla/5.0 (X11; Linux x86_64) Firefox/130'));
+for (const agent of [mac, win, 'Mozilla/5.0 (X11; Linux x86_64) Firefox/130',
+  'Mozilla/5.0 (Linux aarch64) Chrome/130']) {
+  assert.ok(desktop(agent), agent);
+}
 for (const agent of ['', 'iPad', 'iPhone', 'Linux; Android 13', 'Windows NT 10.0; Xbox', 'X11; SmartTV']) {
   assert.equal(desktop(agent), false);
 }
@@ -26,7 +29,7 @@ const event = { id: 'e', start_time: 'start', end_time: 'end', leaderboard_versi
 const passage = 'Type one character at a time.';
 const edits: Edit[] = [[100, 'wrong'], [200, 'backspace']];
 for (let i = 0; i < passage.length; i++) edits.push([300 + i * 100, 'correct']);
-const input: AttemptSubmission = { ...start, edits, typedText: passage, tabSwitches: 0 };
+const input: AttemptSubmission = { ...start, edits, typedText: passage, tabSwitches: 0, fullscreen: true };
 assert.ok(sameAttempt(start, input, event));
 for (const change of [{ attemptId: 'b' }, { sessionId: 'other' }, { participantId: 'other' },
   { eventId: 'other' }, { round: 'FINAL' as const }, { leaderboardVersion: 4 }]) {
@@ -37,6 +40,9 @@ assert.ok(!sameAttempt(start, input, { ...event, start_time: 'restarted' }));
 
 const verify = (changes: Partial<AttemptSubmission>, now = 14000) =>
   verifyEdits(start, { ...input, ...changes }, passage, now);
+assert.throws(() => verify({ fullscreen: false }), /Fullscreen/);
+assert.throws(() => verify({ fullscreen: undefined }), /Fullscreen/);
+assert.throws(() => verify({ tabSwitches: 1 }), /Fullscreen/);
 const result = verify({});
 assert.equal(result.elapsedSeconds, 4);
 assert.equal(result.totalKeystrokes, passage.length + 1);

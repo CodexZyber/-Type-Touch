@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS attempts (
     leaderboard_version INTEGER NOT NULL DEFAULT 0,
     started_at TIMESTAMPTZ NOT NULL,
     completed_at TIMESTAMPTZ NOT NULL,
+    outcome TEXT NOT NULL DEFAULT 'SCORED' CHECK (outcome IN ('UNFINISHED', 'FORFEITED', 'SCORED')),
     tab_switches INTEGER NOT NULL DEFAULT 0,
     round TEXT NOT NULL CHECK (round IN ('QUALIFIER', 'FINAL')) DEFAULT 'QUALIFIER',
     elapsed_seconds NUMERIC(6, 2) NOT NULL DEFAULT 60.00,

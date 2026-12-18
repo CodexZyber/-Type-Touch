@@ -100,14 +100,14 @@ export default function AttemptHistoryModal({
                         {formatDateTime(att.completed_at || att.created_at)}
                       </td>
                       <td className="py-2.5 px-3 text-right font-bold text-slate-900">
-                        {att.wpm_display}
+                        {att.outcome === 'SCORED' ? att.wpm_display : '—'}
                       </td>
                       <td
                         className={`py-2.5 px-3 text-right font-semibold ${
                           att.accuracy >= 85 ? 'text-slate-700' : 'text-red-600'
                         }`}
                       >
-                        {att.accuracy}%
+                        {att.outcome === 'SCORED' ? `${att.accuracy}%` : '—'}
                       </td>
                       <td className="py-2.5 px-3 text-right text-emerald-600">
                         {att.correct_characters}
@@ -118,7 +118,9 @@ export default function AttemptHistoryModal({
                       </td>
                       <td className="py-2.5 px-3 text-center">{att.tab_switches}</td>
                       <td className="py-2.5 px-3 text-center">
-                        {att.qualified ? (
+                        {att.outcome !== 'SCORED' ? (
+                          <span className="text-red-700">{att.outcome === 'FORFEITED' ? 'Forfeited' : 'Unfinished'}</span>
+                        ) : att.qualified ? (
                           <span className="inline-flex items-center text-emerald-600 text-[11px] font-semibold">
                             <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
                             YES

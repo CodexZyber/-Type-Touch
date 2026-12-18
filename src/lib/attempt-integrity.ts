@@ -21,10 +21,12 @@ export type AttemptStart = AttemptIdentity & {
 // Only relative time and the action are sent. Erased characters are never sent.
 // The server replays this stream, then discards it after deriving the metrics.
 export type Edit = [ms: number, action: 'correct' | 'wrong' | 'backspace'];
-export type AttemptProgress = AttemptIdentity & { attemptId: string; edits: Edit[] };
+export type AttemptTicket = AttemptIdentity & { attemptId: string };
+export type AttemptProgress = AttemptTicket & { edits: Edit[] };
 export type AttemptSubmission = AttemptProgress & {
   typedText: string;
   tabSwitches: number;
+  fullscreen: boolean;
 };
 
 export function sameAttempt(start: AttemptStart, input: AttemptProgress, event: ChampionshipEvent) {
@@ -40,6 +42,9 @@ export function sameAttempt(start: AttemptStart, input: AttemptProgress, event: 
 }
 
 export function verifyEdits(start: AttemptStart, input: AttemptSubmission, passage: string, now: number) {
+  if (input.fullscreen !== true || input.tabSwitches !== 0) {
+    throw new Error('Fullscreen was interrupted. This attempt cannot be scored.');
+  }
   const { edits, typedText } = input;
   const age = now - start.startedMs;
   if (age < 0 || age > start.durationMs + SUBMISSION_GRACE_MS) {

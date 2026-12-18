@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import ArenaScreen from './ArenaScreen';
+import { arenaFocused, enterArenaFullscreen, leaveArenaFullscreen, watchArena } from '@/lib/arena-fullscreen';
 import ManualTypingField from '@/components/ManualTypingField';
-import type { Edit, AttemptProgress, AttemptSubmission } from '@/lib/attempt-integrity';
+import type { Edit, AttemptProgress, AttemptSubmission, AttemptTicket } from '@/lib/attempt-integrity';
 import { ChampionshipEvent, Participant, TypingAttempt, RoundKind } from '@/types';
 import {
   computeAttemptMetrics,
@@ -13,6 +15,18 @@ import {
 import { formatDuration } from '@/lib/utils/timer';
 import ResultCard from './ResultCard';
 import { Play, Timer, Target, Flame, AlertCircle, ShieldAlert, Sparkles } from 'lucide-react';
+
+type ArenaRun = { ticket?: AttemptTicket; stopWatching: () => void };
+
+function sendForfeit(ticket: AttemptTicket) {
+  // A server reservation already consumes the attempt even if this last
+  // request is lost when the browser closes.
+  void fetch('/api/attempts/forfeit', {
+    method: 'POST', keepalive: true,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...ticket, tabSwitches: document.hidden ? 1 : 0 }),
+  }).catch(() => {});
+}
 
 interface TypingInterfaceProps {
   event: ChampionshipEvent;
@@ -51,8 +65,7 @@ export default function TypingInterface({
   const latestInputRef = useRef<string>('');
   const keystrokeStatsRef = useRef<KeystrokeStats>(EMPTY_KEYSTROKE_STATS);
   const isSubmittingRef = useRef<boolean>(false);
-  const tabSwitchesRef = useRef<number>(0);
-  const attemptId = useRef('');
+  const activeRun = useRef<ArenaRun | null>(null);
   const edits = useRef<Edit[]>([]);
 
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -66,13 +79,9 @@ export default function TypingInterface({
   // Fetch participant's historical attempt count
   const fetchUserAttempts = useCallback(async () => {
     try {
-      const res = await fetch(`/api/participants?participantId=${participant.id}`);
+      const res = await fetch(`/api/participants?participantId=${encodeURIComponent(participant.id)}&round=${round}`);
       const data = await res.json();
-      if (data.success && data.attempts) {
-        setUserAttemptsCount(
-          data.attempts.filter((a: TypingAttempt) => (a.round || 'QUALIFIER') === round).length
-        );
-      }
+      if (data.success) setUserAttemptsCount(data.attemptsCount);
     } catch (e) {
       // silent fallback
     }
@@ -99,32 +108,42 @@ export default function TypingInterface({
     return Math.min(baseDuration, remainingEventSecs);
   };
 
-  const progressPayload = useCallback((): AttemptProgress => ({
-    eventId: event.id,
-    leaderboardVersion: event.leaderboard_version,
-    attemptId: attemptId.current,
-    participantId: participant.id,
-    sessionId: participant.session_id,
-    round,
-    edits: edits.current,
-  }), [event.id, event.leaderboard_version, participant.id, participant.session_id, round]);
+  const releaseRun = useCallback((forfeit: boolean) => {
+    const run = activeRun.current;
+    if (!run) return;
+    activeRun.current = null;
+    run.stopWatching();
+    if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
+    if (forfeit && run.ticket) sendForfeit(run.ticket);
+    leaveArenaFullscreen();
+  }, []);
 
-  // Finish Attempt & Submit to Server (Guaranteed single submission with latest state)
-  const finishAttempt = useCallback(async () => {
-    if (isSubmittingRef.current) return;
+  useEffect(() => () => releaseRun(true), [releaseRun]);
+
+  const forfeit = useCallback(() => {
+    if (!activeRun.current) return;
+    const started = !!activeRun.current.ticket;
+    releaseRun(true);
     isSubmittingRef.current = true;
+    setGameState('READY');
+    setErrorMessage(started
+      ? 'Attempt forfeited. One attempt was used and no leaderboard score was recorded.'
+      : 'Fullscreen was interrupted during setup. Check your remaining attempts before starting again.');
+    fetchUserAttempts();
+  }, [releaseRun, fetchUserAttempts]);
 
-    // Immediately cancel timer interval
-    if (timerIntervalRef.current) {
-      clearInterval(timerIntervalRef.current);
-      timerIntervalRef.current = null;
-    }
+  const finishAttempt = useCallback(async () => {
+    const ticket = activeRun.current?.ticket;
+    if (isSubmittingRef.current || !ticket) return;
+    if (!arenaFocused()) return forfeit();
+    isSubmittingRef.current = true;
+    // Stop monitoring before exiting fullscreen for a normal submission.
+    releaseRun(false);
 
     setGameState('SUBMITTING');
 
     const payload: AttemptSubmission = {
-      ...progressPayload(),
-      tabSwitches: tabSwitchesRef.current,
+      ...ticket, edits: edits.current, fullscreen: true, tabSwitches: 0,
       typedText: latestInputRef.current,
     };
 
@@ -159,7 +178,7 @@ export default function TypingInterface({
       setGameState('READY');
       fetchUserAttempts();
     }
-  }, [progressPayload, onAttemptSubmitted, fetchUserAttempts]);
+  }, [forfeit, releaseRun, onAttemptSubmitted, fetchUserAttempts]);
 
   // Keep finishAttemptRef always pointing to current finishAttempt
   useEffect(() => {
@@ -168,24 +187,46 @@ export default function TypingInterface({
 
   // Start Test Action
   const handleStartTest = async () => {
-    if (gameState !== 'READY' && gameState !== 'RESULT') return;
+    if (activeRun.current || (gameState !== 'READY' && gameState !== 'RESULT')) return;
+    const run: ArenaRun = { stopWatching: () => {} };
+    activeRun.current = run;
     setGameState('STARTING');
     setErrorMessage(null);
     let durationMs: number;
     try {
+      const entered = await enterArenaFullscreen();
+      if (activeRun.current !== run) {
+        if (!activeRun.current) leaveArenaFullscreen();
+        return;
+      }
+      if (!entered || !arenaFocused() || typeof HTMLDialogElement === 'undefined' ||
+          !HTMLDialogElement.prototype.showModal) {
+        throw new Error('Fullscreen is required. Allow fullscreen in a supported browser and try again. No attempt was used.');
+      }
+      run.stopWatching = watchArena(forfeit);
+      const identity = {
+        eventId: event.id, leaderboardVersion: event.leaderboard_version, round,
+        participantId: participant.id, sessionId: participant.session_id,
+      };
       const res = await fetch('/api/attempts/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          eventId: event.id, leaderboardVersion: event.leaderboard_version, round,
-          participantId: participant.id, sessionId: participant.session_id,
-        }),
+        body: JSON.stringify({ ...identity, fullscreen: true }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || 'Cannot start test.');
-      attemptId.current = data.attemptId;
+      run.ticket = { ...identity, attemptId: data.attemptId };
+      if (activeRun.current !== run) {
+        sendForfeit(run.ticket);
+        fetchUserAttempts();
+        return;
+      }
+      if (!arenaFocused()) return forfeit();
       durationMs = data.durationMs;
+      setUserAttemptsCount(data.attemptsUsed);
     } catch (err: any) {
+      if (activeRun.current !== run) return;
+      releaseRun(true);
       setErrorMessage(err.message || 'Cannot start test.');
       setGameState('READY');
       fetchUserAttempts();
@@ -193,7 +234,6 @@ export default function TypingInterface({
     }
 
     isSubmittingRef.current = false;
-    tabSwitchesRef.current = 0;
     latestInputRef.current = '';
     keystrokeStatsRef.current = EMPTY_KEYSTROKE_STATS;
     setKeystrokeStats(EMPTY_KEYSTROKE_STATS);
@@ -220,6 +260,7 @@ export default function TypingInterface({
 
     inputRef.current?.focus();
     const tick = () => {
+      if (!arenaFocused()) return forfeit();
       const now = performance.now();
       const remainingMs = deadlineRef.current - now;
       const remainingSecs = Math.max(0, Math.ceil(remainingMs / 1000));
@@ -247,40 +288,23 @@ export default function TypingInterface({
         timerIntervalRef.current = null;
       }
     };
-  }, [gameState]);
-
-  // Tab-switch monitoring (Anti-cheat)
-  useEffect(() => {
-    if (gameState !== 'TYPING') return;
-
-    const handleVisibility = () => {
-      if (document.hidden) {
-        tabSwitchesRef.current += 1;
-        setPasteWarning(`⚠️ Tab switch detected (${tabSwitchesRef.current}). Please remain on the contest page.`);
-        setTimeout(() => setPasteWarning(null), 4000);
-      }
-    };
-
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibility);
-    };
-  }, [gameState]);
+  }, [gameState, forfeit]);
 
   // Grand Final: push live progress once a second while typing
   useEffect(() => {
     if (round !== 'FINAL' || gameState !== 'TYPING') return;
     const tick = () => {
-      if (isSubmittingRef.current || !edits.current.length || performance.now() >= deadlineRef.current - 250) return;
+      const ticket = activeRun.current?.ticket;
+      if (!ticket || isSubmittingRef.current || !edits.current.length || performance.now() >= deadlineRef.current - 250) return;
       fetch('/api/attempts/progress', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(progressPayload()),
+        body: JSON.stringify({ ...ticket, edits: edits.current } satisfies AttemptProgress),
       }).catch(() => { /* Live updates are best effort. */ });
     };
     const interval = setInterval(tick, 1000);
     return () => clearInterval(interval);
-  }, [round, gameState, progressPayload]);
+  }, [round, gameState]);
 
   // Anti-Cheat: Passage Copy Interception
   const handleCopyPassage = (e: React.ClipboardEvent) => {
@@ -292,6 +316,7 @@ export default function TypingInterface({
   const handleEdit = (value: string) => {
     if (gameState !== 'TYPING' || isSubmittingRef.current || value.length > passage.length) return;
     const now = performance.now();
+    if (!arenaFocused()) return forfeit();
     if (now >= deadlineRef.current) return finishAttemptRef.current();
     const action = value.length < latestInputRef.current.length ? 'backspace'
       : value[value.length - 1] === passage[value.length - 1] ? 'correct' : 'wrong';
@@ -374,10 +399,17 @@ export default function TypingInterface({
         {isMaxAttemptsReached && (
           <div className="mb-6 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center justify-center space-x-2">
             <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
-            <span>You have completed all {event.max_attempts} of your allowed attempts for this competition.</span>
+            <span>You have used all {event.max_attempts} attempts for this round.</span>
           </div>
         )}
 
+        <div className="mx-auto mb-5 max-w-lg rounded-xl border border-indigo-200 bg-indigo-50 px-5 py-4 text-left text-sm text-indigo-800">
+          <p className="flex items-center gap-2 font-bold"><ShieldAlert size={17} aria-hidden /> Fullscreen required</p>
+          <p className="mt-1 leading-relaxed">
+            Keep this window active until the timer ends. If it loses focus, exits fullscreen, or reloads,
+            you use one attempt and earn no leaderboard score.
+          </p>
+        </div>
         {errorMessage && <p role="alert" className="mb-4 text-sm text-red-700">{errorMessage}</p>}
         <button
           onClick={handleStartTest}
@@ -385,7 +417,7 @@ export default function TypingInterface({
           className="px-10 py-4 rounded-xl font-black text-white bg-indigo-700 hover:bg-indigo-800 transition-all duration-200 shadow-glow-indigo flex items-center justify-center space-x-2.5 mx-auto text-base disabled:opacity-40 group"
         >
           <Play className="w-5 h-5 fill-white group-hover:scale-110 transition-transform" />
-          <span>{isMaxAttemptsReached ? 'No attempts left' : 'Start test'}</span>
+          <span>{isMaxAttemptsReached ? 'No attempts left' : 'Start fullscreen test'}</span>
         </button>
 
         <div className="mt-8 pt-6 border-t border-slate-200 flex items-center justify-center space-x-6 text-xs text-slate-500 font-mono">
@@ -431,123 +463,125 @@ export default function TypingInterface({
 
   // Render Active Typing State
   return (
-    <div className="w-full max-w-4xl mx-auto space-y-4 animate-fade-in">
-      {/* Live Metrics HUD */}
-      <div className="grid grid-cols-4 gap-3 p-4 rounded-2xl glass-panel border border-slate-200">
-        <div className="flex items-center space-x-3 px-3 py-1.5">
-          <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-700">
-            <Timer className="w-4 h-4" />
+    <ArenaScreen onLeave={forfeit}>
+      <div className="space-y-4">
+        {/* Live Metrics HUD */}
+        <div className="grid grid-cols-4 gap-3 p-4 rounded-2xl glass-panel border border-slate-200">
+          <div className="flex items-center space-x-3 px-3 py-1.5">
+            <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-700">
+              <Timer className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Time Left</div>
+              <div
+                className={`text-xl font-black font-mono tracking-tight ${
+                  timeRemaining <= 10 ? 'text-red-600 animate-pulse' : 'text-slate-900'
+                }`}
+              >
+                {formatDuration(timeRemaining)}
+              </div>
+            </div>
           </div>
-          <div>
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Time Left</div>
-            <div
-              className={`text-xl font-black font-mono tracking-tight ${
-                timeRemaining <= 10 ? 'text-red-600 animate-pulse' : 'text-slate-900'
-              }`}
-            >
-              {formatDuration(timeRemaining)}
+
+          <div className="flex items-center space-x-3 px-3 py-1.5 border-l border-slate-200">
+            <div className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600">
+              <Flame className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Live WPM</div>
+              <div className="text-xl font-black font-mono text-slate-900 tracking-tight">{liveWpm}</div>
+            </div>
+          </div>
+
+          <div className="flex items-center space-x-3 px-3 py-1.5 border-l border-slate-200">
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600">
+              <Target className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Accuracy</div>
+              <div
+                className={`text-xl font-black font-mono tracking-tight ${
+                  liveAcc >= (event.minimum_accuracy || 85) ? 'text-slate-900' : 'text-red-600'
+                }`}
+              >
+                {keystrokeStats.totalKeystrokes === 0 ? '100' : liveAcc}%
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center space-x-3 px-3 py-1.5 border-l border-slate-200">
+            <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-700">
+              <Sparkles className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Progress</div>
+              <div className="text-xl font-black font-mono text-slate-900 tracking-tight">
+                {Math.min(100, Math.round((input.length / passage.length) * 100))}%
+              </div>
             </div>
           </div>
         </div>
 
-        <div className="flex items-center space-x-3 px-3 py-1.5 border-l border-slate-200">
-          <div className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600">
-            <Flame className="w-4 h-4" />
+        {/* Paste / Anti-Cheat Warning Banner */}
+        {pasteWarning && (
+          <div role="alert" className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center space-x-2 animate-fade-in shadow-lg">
+            <ShieldAlert className="w-4 h-4 shrink-0 text-red-600" />
+            <span className="font-medium">{pasteWarning}</span>
           </div>
-          <div>
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Live WPM</div>
-            <div className="text-xl font-black font-mono text-slate-900 tracking-tight">{liveWpm}</div>
-          </div>
+        )}
+
+        {/* Passage Display Arena */}
+        <div
+          ref={textDisplayRef}
+          onCopy={handleCopyPassage}
+          onClick={() => inputRef.current?.focus()}
+          className="arena-passage relative overflow-y-auto p-7 rounded-2xl glass-panel border border-slate-200 cursor-text select-none text-lg sm:text-xl leading-relaxed tracking-wide font-mono transition-all"
+        >
+          {passage.split('').map((char, index) => {
+            let charClass = 'text-slate-500'; // Default untyped
+            const isTyped = index < input.length;
+            const isCurrent = index === input.length;
+
+            if (isTyped) {
+              const isCorrect = input[index] === char;
+              charClass = isCorrect ? 'text-emerald-700 font-medium' : 'text-red-600 bg-red-100 underline';
+            }
+
+            return (
+              <span
+                key={index}
+                className={`${charClass} ${isCurrent ? 'active-char relative bg-indigo-100 text-indigo-700 border-b-2 border-indigo-600 font-bold' : ''}`}
+              >
+                {char}
+              </span>
+            );
+          })}
         </div>
 
-        <div className="flex items-center space-x-3 px-3 py-1.5 border-l border-slate-200">
-          <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600">
-            <Target className="w-4 h-4" />
-          </div>
-          <div>
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Accuracy</div>
-            <div
-              className={`text-xl font-black font-mono tracking-tight ${
-                liveAcc >= (event.minimum_accuracy || 85) ? 'text-slate-900' : 'text-red-600'
-              }`}
-            >
-              {keystrokeStats.totalKeystrokes === 0 ? '100' : liveAcc}%
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center space-x-3 px-3 py-1.5 border-l border-slate-200">
-          <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-700">
-            <Sparkles className="w-4 h-4" />
-          </div>
-          <div>
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Progress</div>
-            <div className="text-xl font-black font-mono text-slate-900 tracking-tight">
-              {Math.min(100, Math.round((input.length / passage.length) * 100))}%
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Paste / Anti-Cheat Warning Banner */}
-      {pasteWarning && (
-        <div role="alert" className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center space-x-2 animate-fade-in shadow-lg">
-          <ShieldAlert className="w-4 h-4 shrink-0 text-red-600" />
-          <span className="font-medium">{pasteWarning}</span>
-        </div>
-      )}
-
-      {/* Passage Display Arena */}
-      <div
-        ref={textDisplayRef}
-        onCopy={handleCopyPassage}
-        onClick={() => inputRef.current?.focus()}
-        className="relative min-h-[220px] max-h-[300px] overflow-y-auto p-7 rounded-2xl glass-panel border border-slate-200 cursor-text select-none text-lg sm:text-xl leading-relaxed tracking-wide font-mono transition-all"
-      >
-        {passage.split('').map((char, index) => {
-          let charClass = 'text-slate-500'; // Default untyped
-          const isTyped = index < input.length;
-          const isCurrent = index === input.length;
-
-          if (isTyped) {
-            const isCorrect = input[index] === char;
-            charClass = isCorrect ? 'text-emerald-700 font-medium' : 'text-red-600 bg-red-100 underline';
-          }
-
-          return (
-            <span
-              key={index}
-              className={`${charClass} ${isCurrent ? 'active-char relative bg-indigo-100 text-indigo-700 border-b-2 border-indigo-600 font-bold' : ''}`}
-            >
-              {char}
+        {/* The typing field only accepts keyboard edits. */}
+        <div className="relative">
+          <ManualTypingField
+            ref={inputRef}
+            aria-label="Type the contest passage"
+            value={input}
+            onEdit={handleEdit}
+            onBlocked={() => setPasteWarning('Use your keyboard to type one character at a time. Pasting and dropping text are blocked.')}
+            placeholder="Start typing the passage here..."
+            rows={2}
+            className="w-full px-5 py-3.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 font-mono text-base placeholder-slate-400 focus:outline-none focus:border-indigo-600 transition-colors resize-none shadow-inner"
+          />
+          <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono mt-1 px-1">
+            <span>Leaving fullscreen forfeits this attempt</span>
+            <span>
+              Raw {liveMetrics.rawWpm.toFixed(0)} WPM •{' '}
+              <span className={keystrokeStats.incorrectKeystrokes > 0 ? 'text-red-600' : ''}>
+                {keystrokeStats.incorrectKeystrokes} mistypes
+              </span>{' '}
+              • {keystrokeStats.corrections} corrected • {input.length} / {passage.length}
             </span>
-          );
-        })}
-      </div>
-
-      {/* The typing field only accepts keyboard edits. */}
-      <div className="relative">
-        <ManualTypingField
-          ref={inputRef}
-          aria-label="Type the contest passage"
-          value={input}
-          onEdit={handleEdit}
-          onBlocked={() => setPasteWarning('Use your keyboard to type one character at a time. Pasting and dropping text are blocked.')}
-          placeholder="Start typing the passage here..."
-          rows={2}
-          className="w-full px-5 py-3.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 font-mono text-base placeholder-slate-400 focus:outline-none focus:border-indigo-600 transition-colors resize-none shadow-inner"
-        />
-        <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono mt-1 px-1">
-          <span>Click to focus • Input is auto-locked at {event.test_duration || 60} seconds</span>
-          <span>
-            Raw {liveMetrics.rawWpm.toFixed(0)} WPM •{' '}
-            <span className={keystrokeStats.incorrectKeystrokes > 0 ? 'text-red-600' : ''}>
-              {keystrokeStats.incorrectKeystrokes} mistypes
-            </span>{' '}
-            • {keystrokeStats.corrections} corrected • {input.length} / {passage.length}
-          </span>
+          </div>
         </div>
       </div>
-    </div>
+    </ArenaScreen>
   );
 }

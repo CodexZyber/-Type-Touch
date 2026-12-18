@@ -22,6 +22,7 @@ export async function GET(request: Request) {
     }
 
     const attempts = (await EventService.getParticipantAttempts(participantId))
+      .filter(a => a.outcome === 'SCORED')
       .sort((a, b) => new Date(a.completed_at).getTime() - new Date(b.completed_at).getTime())
       .map((a) => ({
         id: a.id,

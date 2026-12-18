@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { authMode, STUDENT_HANDOFF_COOKIE } from '@/lib/auth/zoho';
 import { normalizeStudentEmail, SCHOOL_EMAIL_MESSAGE } from '../../../../scripts/student-email.mjs';
-import { EventService } from '@/lib/store/event-store';
+import { EventService, inRoundWindow } from '@/lib/store/event-store';
 import { requireAdminSession } from '@/lib/auth/admin-auth';
 
 export const dynamic = 'force-dynamic';
@@ -28,13 +28,18 @@ export async function GET(request: Request) {
       const event = await EventService.getActiveEvent();
       const attempts = await EventService.getParticipantAttempts(participantId, includeArchive);
       const maxAttempts = event.max_attempts;
+      const round = searchParams.get('round');
+      if (round === 'QUALIFIER' || round === 'FINAL') {
+        const attemptsCount = attempts.filter(a => a.round === round && inRoundWindow(event, round, a)).length;
+        return NextResponse.json({ success: true, attemptsCount });
+      }
       const attemptsCount = attempts.length;
       const attemptsRemaining = maxAttempts !== null ? Math.max(0, maxAttempts - attemptsCount) : null;
       return NextResponse.json({
         success: true,
         // null when the server doesn't know this id (e.g. stale browser storage)
         participant,
-        attempts,
+        attempts: participant || includeArchive ? attempts : attempts.filter(a => a.outcome === 'SCORED'),
         leaderboardVersion: event.leaderboard_version,
         attemptsCount,
         maxAttempts,

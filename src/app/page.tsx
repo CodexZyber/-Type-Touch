@@ -1,5 +1,6 @@
 'use client';
 
+import { enterArenaFullscreen } from '@/lib/arena-fullscreen';
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -64,8 +65,9 @@ export default function LandingPage() {
   }, [event, serverOffsetMs]);
 
   const enterArena = () => {
-    if (participant) router.push('/contest');
-    else setIsRegisterOpen(true);
+    if (!participant) return setIsRegisterOpen(true);
+    if (event?.status === 'LIVE') void enterArenaFullscreen();
+    router.push('/contest');
   };
 
   const statusDot =

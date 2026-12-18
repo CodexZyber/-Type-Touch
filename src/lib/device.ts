@@ -6,7 +6,7 @@ const handheld = /android|iphone|ipad|ipod|mobile|tablet|kindle|silk\/|windows p
 // physical form factor of a computer. Never use them for authorization.
 export function desktopBrowser(ua: string, mobile: boolean, platform: string): boolean {
   return !mobile && !handheld.test(ua) && !handheld.test(platform) &&
-    /Windows NT|Macintosh|CrOS|X11|Linux (?:x86_64|i686)/i.test(ua);
+    /Windows NT|Macintosh|CrOS|X11|Linux (?:x86_64|i686|aarch64|arm64)/i.test(ua);
 }
 
 export function desktopRequest(headers: Headers): boolean {

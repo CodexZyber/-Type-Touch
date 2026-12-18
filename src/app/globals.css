@@ -143,3 +143,30 @@ body {
   background: rgba(67, 56, 202, 0.18);
   color: var(--ts-ink);
 }
+
+/* A fullscreen attempt has its own scroll area, including on short laptop displays. */
+html:has(.arena-screen[open]) {
+  overflow: hidden;
+}
+.arena-screen[open] {
+  display: flex;
+  flex-direction: column;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: clamp(1rem, 3vh, 2rem) 1.5rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--ts-ink);
+  background: var(--ts-bg);
+}
+.arena-screen::backdrop {
+  background: var(--ts-bg);
+}
+.arena-screen .arena-passage {
+  min-height: clamp(8rem, 33vh, 15rem);
+  max-height: clamp(8rem, 42vh, 22rem);
+}

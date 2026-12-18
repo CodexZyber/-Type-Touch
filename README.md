@@ -4,8 +4,9 @@
 >
 > 1. Open the link on a laptop and click **Sign in**.
 > 2. Follow the school sign-in prompt.
-> 3. Type the passage as fast and accurately as you can. You need **85% accuracy** to rank.
-> 4. See where you stand on the **[live leaderboard](https://tensor-typing.98-70-53-61.sslip.io/leaderboard)**.
+> 3. Choose **Start fullscreen test** and keep that window active. Losing browser focus, leaving fullscreen or refreshing uses an attempt and forfeits the score.
+> 4. Type the passage as fast and accurately as you can. You need **85% accuracy** to rank.
+> 5. See where you stand on the **[live leaderboard](https://tensor-typing.98-70-53-61.sslip.io/leaderboard)**.
 >
 > Lost your login? Ask your host. Signing in on a new device signs you out of the old one.
 
@@ -152,6 +153,8 @@ The tab-separated roster contains the internal username, full name, student ID, 
 - Open **Admin → Event Controls → Reset leaderboard** to archive both rounds and restore attempt allowances. Confirming cancels tests in progress. Students remain signed in, disqualifications stay in place, and the clock and frozen finalist list are unchanged. The leaderboard export contains current scores. The admin attempt log and **Export all attempts** include archived results. **Reset all** stops the event and permanently deletes all attempts, including archives.
 - The site blocks recognizable phone and tablet browsers, including iPadOS using desktop mode. Browser signals cannot prove a device is a laptop or that input came from a physical keyboard. Use supervised or school-managed laptops for strict enforcement.
 - Contest and practice fields accept individual keyboard actions and Backspace. Paste, drag and drop, dictation, IME composition and text expansion are unsupported in those fields. Use a keyboard layout that can type the selected passage directly.
+- The qualifier and Grand Final use the same browser fullscreen and focus checks on Windows, Linux and macOS. No extra software is required. After a direct link or sign-in redirect, click **Start fullscreen test**. If fullscreen is denied before the test, no attempt is used. The playground and spectator views stay available without fullscreen.
+- The server counts an attempt at start. Admin history and the all-attempts CSV show **Forfeited** when the browser reports an exit, and **Unfinished** while typing or if the connection drops. Only completed, qualifying scores can rank. Earlier scores remain intact. Browser focus signals can be spoofed. Restricting access to other applications requires managed devices with kiosk controls.
 - The server issues one active attempt per participant. Starting another test replaces the previous one. The server checks the session, round, leaderboard version, elapsed time, edit sequence and final text. It discards the individual edit timings after scoring. A server restart cancels unfinished tests. Students should reload any tabs open during an upgrade.
 - Run `npm run test:integrity` to check device filtering, timing, edit validation and leaderboard version changes.
 
@@ -161,7 +164,7 @@ Run it as one long-lived Node process with Postgres. Don't use a serverless host
 
 1. `npm ci && npm run build`
 2. Copy `.next/static` to `.next/standalone/.next/static` and `public/` to `.next/standalone/public`.
-3. On existing databases, apply pending migrations in order, including `db/migrations/009_leaderboard_version.sql`. The upgrade keeps existing scores on the first leaderboard.
+3. On existing databases, apply pending migrations in order, through `db/migrations/010_attempt_outcome.sql`. The upgrade preserves previous scores.
 4. Run `node .next/standalone/server.js` with the variables from section 2 set. The repo uses systemd and nginx configs from `deploy/`.
 
 ---

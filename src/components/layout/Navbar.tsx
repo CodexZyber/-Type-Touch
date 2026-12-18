@@ -1,5 +1,6 @@
 'use client';
 
+import { enterArenaFullscreen, leaveArenaFullscreen } from '@/lib/arena-fullscreen';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -19,6 +20,10 @@ export default function Navbar() {
   // The host dashboard has its own chrome; keep the candidate nav out of it.
   const isAdmin = pathname?.startsWith('/admin');
   const isPlayground = pathname === '/playground';
+
+  useEffect(() => {
+    if (pathname !== '/contest' && pathname !== '/final') leaveArenaFullscreen();
+  }, [pathname]);
 
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -139,6 +144,10 @@ export default function Navbar() {
                 <Link
                   key={href}
                   href={href}
+                  onClick={e => {
+                    if (href === '/contest' && event?.status === 'LIVE' && participant &&
+                        !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) void enterArenaFullscreen();
+                  }}
                   prefetch={isPlayground ? false : undefined}
                   title={label}
                   aria-current={isActive ? 'page' : undefined}

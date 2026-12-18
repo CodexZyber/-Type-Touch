@@ -1,5 +1,6 @@
 'use client';
 
+import { enterArenaFullscreen } from '@/lib/arena-fullscreen';
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { Participant } from '@/types';
@@ -125,7 +126,7 @@ export default function GrandFinalPage() {
                 Same passage, {event.test_duration || 60} seconds. Your best final-round attempt counts. Everyone watching sees
                 your progress as you type.
               </p>
-              <button onClick={() => setArenaOpen(true)} className="btn-primary px-8 py-3.5">
+              <button onClick={() => { void enterArenaFullscreen(); setArenaOpen(true); }} className="btn-primary px-8 py-3.5">
                 <Play className="w-4 h-4 fill-white" />
                 <span>Enter the final</span>
               </button>
