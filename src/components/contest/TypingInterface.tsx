@@ -208,7 +208,7 @@ export default function TypingInterface({
       const res = await fetch('/api/attempts/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...identity, fullscreen: true }),
+        body: JSON.stringify({ ...identity, fullscreen: true, includePassage: true }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || 'Cannot start test.');
